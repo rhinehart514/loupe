@@ -74,8 +74,12 @@ export const itemById = (id) => frameById(id) ?? refById(id); // things with a b
 export const runningJobs = () => (state.board.jobs ?? []).filter((j) => j.status === 'running');
 export const srcFor = (f) => {
   const t = state.targets[f.target];
-  return t ? t.proxy + (f.path.startsWith('/') ? f.path : `/${f.path}`) : 'about:blank';
+  let url = t ? t.proxy + (f.path.startsWith('/') ? f.path : `/${f.path}`) : 'about:blank';
+  for (const fn of registry.frameSrc) url = fn(f, url) ?? url;
+  return url;
 };
+// The origin a frame's document lives on (postMessage target and sender check).
+export const originFor = (f) => { try { return new URL(srcFor(f)).origin; } catch { return null; } };
 
 function prune() {
   for (const id of [...state.selection]) if (!index.has(id)) state.selection.delete(id);

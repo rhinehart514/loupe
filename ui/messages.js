@@ -1,5 +1,5 @@
 // Messages from the script injected into every frame (src/inject.js).
-import { state, frameById, emit } from './state.js';
+import { state, frameById, emit, originFor } from './state.js';
 import { registry } from './registry.js';
 import { toScreen, zoomAt } from './view.js';
 import { els, frameIdForSource, postMode, postTo, markReady } from './frames.js';
@@ -12,8 +12,8 @@ import { toast } from './toast.js';
 window.addEventListener('message', (e) => {
   const m = e.data;
   if (!m?.loupe) return;
-  if (!Object.values(state.targets).some((t) => t.proxy === e.origin)) return;
   if (player && e.source === player.iframe?.contentWindow) {
+    if (e.origin !== player.origin) return;
     // Keys pressed while focus is inside the playing app still drive the canvas (Esc closes).
     if (m.type === 'key') handleKey({ key: m.key, shiftKey: !!m.shiftKey, metaKey: !!m.mod, ctrlKey: false, preventDefault() {}, fromFrame: true });
     else player.onMessage(m);
@@ -21,7 +21,7 @@ window.addEventListener('message', (e) => {
   }
   const id = frameIdForSource(e.source);
   const f = id && frameById(id);
-  if (!f) return;
+  if (!f || e.origin !== originFor(f)) return;
   const rec = els.get(id);
   for (const fn of registry.frameMessages.get(m.type) ?? []) {
     try { if (fn(m, f, rec) === true) return; } catch (err) { console.error(`[loupe] frame message ${m.type}`, err); }

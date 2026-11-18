@@ -47,10 +47,14 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
   const jobs = new JobRunner({ store, uiUrl: uiOrigin, repo: path.resolve(root) });
   const pool = new PagePool({ max: Number(process.env.LOUPE_POOL ?? 6) });
   const runtime = new Map(); // name -> { url, port, proxyUrl, up, server, proxy }
+  // Where headless pages load a frame from. Features may rewrite it (ctx.onFrameUrl).
+  const frameUrlHooks = [];
   const frameUrl = (f) => {
     const t = runtime.get(f.target);
     if (!t) throw new Error(`Unknown target ${f.target}`);
-    return t.proxyUrl + f.path;
+    let url = t.proxyUrl + f.path;
+    for (const fn of frameUrlHooks) url = fn(f, url, t) ?? url;
+    return url;
   };
 
   // ---------- events ----------
@@ -212,6 +216,7 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
       onRequest: (fn) => proxyHooks.request.push(fn),
       onHtml: (fn) => proxyHooks.html.push(fn),
     },
+    onFrameUrl: (fn) => frameUrlHooks.push(fn),
   };
   const disposers = [];
   for (const f of features) {

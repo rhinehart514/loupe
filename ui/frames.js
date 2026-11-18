@@ -1,6 +1,6 @@
 // Frames and references on the canvas: keyed DOM records, live iframes, stills, lanes.
 import { h, fill, world, $ } from './dom.js';
-import { state, on, api, frameById, refById, runningJobs, srcFor } from './state.js';
+import { state, on, api, frameById, refById, runningJobs, srcFor, originFor } from './state.js';
 import { registry } from './registry.js';
 
 export const els = new Map(); // id -> element record { kind, root, ... }
@@ -46,9 +46,9 @@ export function frameMode(id) {
 export function postTo(id, msg) {
   const rec = els.get(id);
   const f = frameById(id);
-  const t = f && state.targets[f.target];
-  if (!rec?.iframe?.contentWindow || !t) return;
-  rec.iframe.contentWindow.postMessage({ loupe: true, ...msg }, t.proxy);
+  const origin = f && originFor(f);
+  if (!rec?.iframe?.contentWindow || !origin) return;
+  rec.iframe.contentWindow.postMessage({ loupe: true, ...msg }, origin);
 }
 export const postMode = (id) => postTo(id, { type: 'mode', mode: frameMode(id) });
 export const postModes = () => { for (const [id, rec] of els) if (rec.iframe) postMode(id); };

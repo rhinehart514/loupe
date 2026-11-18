@@ -10,6 +10,7 @@ import { canvas, $ } from './dom.js';
 import { state, on, api } from './state.js';
 import { toScreen, interacting } from './view.js';
 import { els, setLive, isMounted, mountedCount, updateStill } from './frames.js';
+import { registry } from './registry.js';
 
 export const LIVE_MAX = 6;
 const LIVE_MIN_PX = 300;
@@ -43,6 +44,7 @@ export function updateLOD() {
     const vis = a.x < W + 80 && a.x + w > -80 && a.y < H + 80 && a.y + hh > -80;
     if (vis) visible.push(f);
     const pinned = isPinned(f.id);
+    if (!pinned && registry.liveFilters.some((fn) => fn(f) === false)) continue;
     if (pinned || (vis && w >= minPx)) want.push({ f, d: pinned ? -1 : Math.hypot(a.x + w / 2 - W / 2, a.y + hh / 2 - H / 2) });
   }
   want.sort((p, q) => p.d - q.d);

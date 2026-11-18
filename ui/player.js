@@ -2,7 +2,7 @@
 // pages change for real, and states without URLs replay their steps. Transitions are the
 // product's own.
 import { h, canvas } from './dom.js';
-import { state, frameById, srcFor } from './state.js';
+import { state, frameById, srcFor, originFor } from './state.js';
 import { toast } from './toast.js';
 
 export let player = null;
@@ -59,7 +59,7 @@ export function playFlow(id) {
     stage.style.height = `${cur.height * k}px`;
     iframe.style.transform = `scale(${k})`;
   };
-  player = { root, iframe, chain, i: 0, paused: false, waiting: null, fit, token: 0 };
+  player = { root, iframe, chain, i: 0, paused: false, waiting: null, fit, token: 0, origin: originFor(first) };
   const setCaption = (txt) => {
     caption.textContent = txt;
     [...dots.children].forEach((d, i) => d.classList.toggle('on', i <= player.i));
@@ -69,10 +69,11 @@ export function playFlow(id) {
     player.waiting = { types, resolve: (m) => { clearTimeout(t); player.waiting = null; resolve(m); } };
   });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const send = (msg) => iframe.contentWindow?.postMessage({ loupe: true, ...msg }, state.targets[first.target].proxy);
+  const send = (msg) => iframe.contentWindow?.postMessage({ loupe: true, ...msg }, player.origin);
   player.onMessage = (m) => { if (player.waiting?.types.includes(m.type)) player.waiting.resolve(m); };
 
   async function loadState(fr) {
+    player.origin = originFor(fr);
     iframe.classList.add('fade');
     iframe.src = srcFor(fr);
     await wait(['hello'], 15000);

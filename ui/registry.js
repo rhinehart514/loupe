@@ -12,6 +12,8 @@ export const registry = {
   frameBadges: [], // { id, order, render(frame) -> Node | null }
   frameDecorators: [], // { id, update(frame, rec) }
   sse: new Map(), // event type -> [handler(data)]
+  frameSrc: [], // (frame, url) -> url | undefined
+  liveFilters: [], // (frame) -> false to keep a frame a still
 };
 
 const byOrder = (list) => list.sort((a, b) => (a.order ?? 500) - (b.order ?? 500));
@@ -48,3 +50,8 @@ export function registerSSE(type, handler) {
   if (!registry.sse.has(type)) registry.sse.set(type, []);
   registry.sse.get(type).push(handler);
 }
+// Where a frame loads from. Each transform gets the URL so far and may return another
+// (a per-frame origin, a draft file). Message origins follow automatically.
+export const registerFrameSrc = (fn) => { registry.frameSrc.push(fn); return fn; };
+// Veto running a frame live (semantic zoom, say). Return false to keep it a still.
+export const registerLiveFilter = (fn) => { registry.liveFilters.push(fn); return fn; };
