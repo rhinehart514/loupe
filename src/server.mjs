@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import httpProxy from 'http-proxy';
 import { Store, id } from './store.mjs';
 import { screenshot, closeBrowser } from './shot.mjs';
+import { JobRunner } from './jobs.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(HERE, '..', 'ui');
@@ -33,10 +34,11 @@ const MIME = {
 
 const EXT_FOR = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'image/svg+xml': '.svg' };
 
-export async function startLoupe({ root, target, port = 4400, name }) {
-  const store = new Store(path.join(root, '.loupe'));
+export async function startLoupe({ root, board, target, port = 4400, name }) {
+  const store = new Store(board ?? path.join(root, '.loupe'));
   const uiOrigin = `http://localhost:${port}`;
   const project = name ?? path.basename(path.resolve(root));
+  const jobs = new JobRunner({ store, uiUrl: uiOrigin, repo: path.resolve(root) });
 
   // ---------- targets ----------
   const runtime = new Map(); // name -> { url, port, proxyUrl, up, server }
@@ -180,14 +182,20 @@ export async function startLoupe({ root, target, port = 4400, name }) {
 
   route('POST', '/api/refs', async ({ body }) => {
     const items = Array.isArray(body.refs) ? body.refs : [body];
+    // Download everything first; one dead image (expired CDN link) shouldn't sink the batch.
+    const saved = await Promise.allSettled(items.map((r) => saveRef(store.refsDir, r)));
     const created = [];
-    for (const r of items) {
-      const file = await saveRef(store.refsDir, r);
-      created.push(store.addRef({ ...r, file }));
-    }
+    const failed = [];
+    saved.forEach((res, i) => {
+      if (res.status === 'fulfilled') created.push(store.addRef({ ...items[i], file: res.value }));
+      else failed.push({ index: i, url: items[i].url ?? items[i].path ?? null, error: res.reason?.message ?? String(res.reason) });
+    });
     store.commit();
-    return { refs: created };
+    return { refs: created, ...(failed.length ? { failed } : {}) };
   });
+
+  route('POST', '/api/jobs', ({ body }) => jobs.start(body));
+  route('POST', '/api/jobs/:id/cancel', ({ params }) => jobs.cancel(params.id));
 
   route('GET', '/api/targets', () => JSON.parse(payload()).targets);
   route('POST', '/api/targets', async ({ body }) => {
@@ -262,6 +270,7 @@ export async function startLoupe({ root, target, port = 4400, name }) {
     runtime,
     async close() {
       clearInterval(health);
+      jobs.stopAll();
       for (const res of clients) res.end();
       for (const t of runtime.values()) { t.server.close(); t.proxy.close(); }
       server.close();

@@ -1,4 +1,4 @@
 .loupe/refs/
 node_modules/
 demo/.loupe/
-bp-board/
+boards/

@@ -43,6 +43,9 @@ const ICON = {
   camera: '<path d="M2 4.5h2.5l1-1.5h3l1 1.5H12v7H2z"/><circle cx="7" cy="7.8" r="2"/>',
   plus: '<path d="M7 2.5v9M2.5 7h9"/>',
   arrow: '<path d="M2 7h10M8.5 3.5 12 7l-3.5 3.5"/>',
+  spark: '<path d="M7 1.5v3M7 9.5v3M1.5 7h3M9.5 7h3M3.2 3.2l1.6 1.6M9.2 9.2l1.6 1.6M3.2 10.8l1.6-1.6M9.2 4.8l1.6-1.6"/>',
+  mobbin: '<rect x="2" y="1.5" width="10" height="11" rx="2"/><path d="M4.5 4.5h5M4.5 7h5M4.5 9.5h3"/>',
+  blocks: '<rect x="1.5" y="1.5" width="4.5" height="4.5" rx="1"/><rect x="8" y="1.5" width="4.5" height="4.5" rx="1"/><rect x="1.5" y="8" width="4.5" height="4.5" rx="1"/><rect x="8" y="8" width="4.5" height="4.5" rx="1"/>',
 };
 const icon = (name, size = 14, vb = 14) => h('span', { html: `<svg viewBox="0 0 ${vb} ${vb}" width="${size}" height="${size}" aria-hidden="true">${ICON[name]}</svg>` }).firstChild;
 
@@ -257,6 +260,7 @@ function renderFrame(f) {
   const drift = loc && loc !== f.path && state.rec?.frameId !== f.id;
   fill(label,
     state.rec?.frameId === f.id ? h('span', { class: 'tag' }, 'REC') : state.live === f.id ? h('span', { class: 'tag live' }, 'Live') : null,
+    runningJobs().some((j) => j.frameId === f.id) ? h('span', { class: 'tag agent' }, 'Agent') : null,
     h('span', { class: 't' }, f.name),
     drift ? h('span', { class: 'moved' }, `→ ${loc}`) : h('span', { class: 'p' }, f.path),
     f.target !== 'main' ? h('span', { class: 'tgt' }, f.target) : null,
@@ -459,6 +463,37 @@ function renderComments() {
   );
 }
 
+const openJobs = new Set();
+function renderAgents() {
+  const jobs = state.board.jobs ?? [];
+  const running = runningJobs().length;
+  $('#agent-count').textContent = running ? String(running) : '';
+  $('#agents').replaceChildren(jobs.length ? h('div', { class: 'jlist' }, jobs.map((j) => {
+    const f = j.frameId && frameById(j.frameId);
+    const open = openJobs.has(j.id) || j.status === 'running';
+    const last = j.activity?.[j.activity.length - 1];
+    return h('div', { class: `job ${j.status}` },
+      h('button', { class: 'jhead', onclick: () => { openJobs.has(j.id) ? openJobs.delete(j.id) : openJobs.add(j.id); renderAgents(); if (f) zoomToItem(f.id); } },
+        h('span', { class: 'jdot' }),
+        h('span', { class: 'jtitle' }, j.title),
+        h('span', { class: 'jmeta' }, j.status === 'running' ? ago(j.startedAt) : j.status)),
+      f ? h('div', { class: 'jframe' }, f.name) : null,
+      open && j.activity?.length ? h('ol', { class: 'jlog' }, (j.status === 'running' ? j.activity.slice(-5) : j.activity).map((a) => h('li', { class: a.startsWith('→') ? 'tool' : '' }, a))) : (!open && last ? h('div', { class: 'jlast' }, last) : null),
+      open && j.result ? h('p', { class: 'jresult' }, j.result) : null,
+      j.error ? h('p', { class: 'jerror' }, j.error) : null,
+      j.status === 'running' ? h('button', { class: 'link', onclick: () => api('POST', `/api/jobs/${j.id}/cancel`) }, 'Cancel') : null);
+  })) : h('p', { class: 'hint', style: 'padding:12px' }, 'Agents you start from a frame show up here: Mobbin flows, 21st.dev components, fixes and asks.'));
+}
+
+let lastJobStatus = new Map();
+function notifyJobs() {
+  for (const j of state.board.jobs ?? []) {
+    const prev = lastJobStatus.get(j.id);
+    if (prev === 'running' && j.status !== 'running') toast(`${j.title}: ${j.status === 'done' ? 'done' : j.status}`);
+  }
+  lastJobStatus = new Map((state.board.jobs ?? []).map((j) => [j.id, j.status]));
+}
+
 function renderTargets() {
   $('#project').textContent = state.project;
   $('#targets').replaceChildren(...Object.entries(state.targets).map(([name, t]) =>
@@ -484,6 +519,16 @@ function input(value, onCommit, { mono = false, type = 'text', prefix } = {}) {
 }
 
 const patch = (id, body) => api('PATCH', `/api/items/${id}`, body).catch((e) => toast(e.message));
+
+async function runJob(body) {
+  try {
+    const job = await api('POST', '/api/jobs', body);
+    toast(`Agent started: ${job.title}`);
+    return job;
+  } catch (e) { toast(e.message); return null; }
+}
+const runningJobs = () => (state.board.jobs ?? []).filter((j) => j.status === 'running');
+const anchorOf = (r) => (r.lane ?? '').split(':')[1] ?? null;
 
 function renderInspector() {
   const host = $('#inspector');
@@ -570,6 +615,21 @@ function frameInspector(f) {
         h('button', { class: `btn ${recording ? 'primary' : 'rec'}`, style: recording ? 'background:var(--record)' : '', onclick: () => (recording ? stopRecording() : startRecording(f.id)) }, icon('record', 14, 22), recording ? 'Stop recording' : 'Record flow'),
         h('button', { class: 'btn', onclick: () => addVariant(f.id) }, icon('plus'), 'Variant'))),
     h('div', { class: 'section' },
+      h('h3', {}, 'References', h('span', { class: 'aside' }, 'agent')),
+      h('div', { class: 'refbtns' },
+        h('button', { class: 'btn', onclick: () => runJob({ kind: 'mobbin-flows', frameId: f.id }) }, icon('mobbin'), 'Mobbin flows'),
+        h('button', { class: 'btn', onclick: () => runJob({ kind: 'mobbin-screens', frameId: f.id }) }, icon('mobbin'), 'Mobbin screens'),
+        h('button', { class: 'btn', onclick: () => runJob({ kind: '21st', frameId: f.id }) }, icon('blocks'), '21st.dev components')),
+      h('p', { class: 'hint' }, 'Flows land as one row per app under this flow, in step order.')),
+    h('div', { class: 'section' },
+      h('h3', {}, 'Ask an agent'),
+      (() => {
+        const ta = h('textarea', { class: 'input', placeholder: 'e.g. Make the empty state lead with one clear first action', rows: '3' });
+        const go = async () => { if (ta.value.trim() && (await runJob({ kind: 'ask', frameId: f.id, text: ta.value }))) ta.value = ''; };
+        ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) go(); });
+        return h('div', { class: 'ask' }, ta, h('div', { class: 'row2' }, h('span', { class: 'hint' }, '⌘↩ to run. It can change code.'), h('button', { class: 'btn primary', onclick: go }, icon('spark'), 'Run')));
+      })()),
+    h('div', { class: 'section' },
       h('h3', {}, 'Note'),
       (() => {
         const ta = h('textarea', { class: 'input', placeholder: 'What this state is for, when it triggers…' });
@@ -595,7 +655,16 @@ function refInspector(r) {
           patch(r.id, { width: w, height: Math.round((r.height * w) / r.width) });
         }, { type: 'number', prefix: 'W' }),
         input(r.height, (v) => patch(r.id, { height: Math.max(80, Number(v) || r.height) }), { type: 'number', prefix: 'H' })),
-      r.sourceUrl ? h('button', { class: 'btn', onclick: () => window.open(r.sourceUrl, '_blank') }, icon('open'), 'Open source') : null),
+      r.sourceUrl ? h('button', { class: 'btn', onclick: () => window.open(r.sourceUrl, '_blank') }, icon('open'), r.source === 'Mobbin' ? 'Open on Mobbin' : 'Open source') : null),
+    r.component?.id ? h('div', { class: 'section' },
+      h('h3', {}, 'Component', h('span', { class: 'aside' }, r.component.name ?? '')),
+      r.component.install ? h('code', { class: 'install' }, r.component.install.replace(/\?api_key=[^"]*/, '')) : null,
+      h('button', { class: 'btn primary full', onclick: () => {
+        const frameId = anchorOf(r);
+        if (!frameId) return toast('This reference isn’t attached to a frame');
+        runJob({ kind: 'use-21st', frameId, refId: r.id });
+      } }, icon('spark'), 'Use this in the frame'),
+      h('p', { class: 'hint' }, 'An agent fetches the code, rebuilds it in your system and wires it in. The frame updates live.')) : null,
     h('div', { class: 'section' }, h('button', { class: 'btn danger full', onclick: () => removeItem(r.id) }, 'Delete reference')),
   ];
 }
@@ -641,6 +710,8 @@ function render() {
   renderWorld();
   renderLayers();
   renderComments();
+  renderAgents();
+  notifyJobs();
   renderTargets();
   renderInspector();
   renderToolbar();
@@ -875,6 +946,9 @@ function openThread(commentId, refresh = false) {
     c.element ? h('div', { class: 'el', title: c.selector ?? '' }, `${c.element.tag}${c.element.text ? ` · “${c.element.text.slice(0, 48)}”` : ''}`) : null,
     h('div', { class: 'thread' }, msg(c.author, c.text, c.createdAt), c.replies.map((r) => msg(r.author, r.text, r.at))),
     ta,
+    c.status === 'open' ? h('div', { class: 'btns' },
+      h('button', { class: 'btn', onclick: () => { runJob({ kind: 'fix', frameId: c.frameId, commentId: c.id }); closePop(); } }, icon('spark'), 'Fix with agent'),
+      h('button', { class: 'btn', onclick: () => { runJob({ kind: '21st', frameId: c.frameId, commentId: c.id }); closePop(); } }, icon('blocks'), '21st.dev options')) : null,
     h('div', { class: 'row2' },
       h('button', { class: 'link', onclick: () => api('DELETE', `/api/items/${c.id}`).then(closePop) }, 'Delete'),
       h('div', { class: 'btns' },
@@ -1047,6 +1121,7 @@ for (const b of document.querySelectorAll('.tabs button')) {
     for (const x of document.querySelectorAll('.tabs button')) x.setAttribute('aria-selected', String(x === b));
     $('#layers').hidden = state.tab !== 'layers';
     $('#comments').hidden = state.tab !== 'comments';
+    $('#agents').hidden = state.tab !== 'agents';
   });
 }
 

@@ -194,6 +194,33 @@ textarea.input { height: auto; min-height: 64px; padding: 6px 8px; resize: verti
 .keys { display: grid; gap: 6px; }
 .keys div { display: flex; justify-content: space-between; color: var(--muted); }
 
+/* ---------- agents ---------- */
+.refbtns { display: grid; gap: 6px; }
+.refbtns .btn { justify-content: flex-start; }
+.ask { display: grid; gap: 8px; }
+.ask .row2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+code.install { font: 10.5px/15px var(--mono); color: var(--muted); background: var(--panel-2); padding: 6px 8px; border-radius: 6px; word-break: break-all; user-select: text; }
+.jlist { padding: 4px 8px 12px; display: grid; gap: 4px; }
+.job { border-radius: 8px; padding: 6px 8px 8px; display: grid; gap: 4px; }
+.job:hover { background: var(--hover); }
+.jhead { display: flex; align-items: center; gap: 8px; text-align: left; width: 100%; }
+.jdot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
+.job.running .jdot { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+.job.done .jdot { background: var(--ok); }
+.job.failed .jdot { background: var(--record); }
+.jtitle { font-weight: 500; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jmeta { color: var(--faint); font-size: 11px; }
+.jframe, .jlast { color: var(--muted); font-size: 11px; padding-left: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jlog { margin: 2px 0 0; padding: 0 0 0 15px; list-style: none; display: grid; gap: 3px; }
+.jlog li { color: var(--text); font-size: 11.5px; line-height: 16px; }
+.jlog li.tool { color: var(--muted); font: 10.5px/15px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jresult { margin: 4px 0 0 15px; line-height: 17px; white-space: pre-wrap; user-select: text; color: var(--text); }
+.jerror { margin: 2px 0 0 15px; color: var(--record); font-size: 11.5px; line-height: 16px; user-select: text; }
+.job .link { justify-self: start; margin-left: 15px; font-size: 11.5px; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+.label .tag.agent { background: #191919; }
+@media (prefers-color-scheme: dark) { .label .tag.agent { background: #ededed; color: #191919; } }
+
 /* ---------- canvas ---------- */
 #canvas {
   position: relative; overflow: hidden; outline: none;

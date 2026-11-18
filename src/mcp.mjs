@@ -135,7 +135,10 @@ server.registerTool('loupe_add_refs', {
       caption: z.string().optional().describe('e.g. "Linear — create issue, step 2"'),
       source: z.string().optional().describe('e.g. "Mobbin", "21st.dev"'),
       sourceUrl: z.string().optional(),
-      near: z.string().optional().describe('Frame id to sit under'),
+      near: z.string().optional().describe('Frame id to sit under (use the first frame of a flow for flow references)'),
+      row: z.string().optional().describe('Lane under `near`, e.g. the app name. Each row is one line of references in step order'),
+      step: z.number().int().optional().describe('Position in the reference flow'),
+      component: z.object({ id: z.number(), name: z.string().optional(), install: z.string().optional() }).optional().describe('21st.dev component metadata, so the canvas can offer "Use this"'),
       group: z.string().optional(),
       width: z.number().int().optional().describe('Display width on the canvas; height follows the image'),
     })).min(1),
@@ -147,6 +150,32 @@ server.registerTool('loupe_add_target', {
   description: 'Register another running dev server (e.g. a git worktree with a variant) so frames can point at it with target=<name>.',
   inputSchema: { name: z.string(), url: z.string() },
 }, wrap(async (a) => text(await call('POST', '/api/targets', a))));
+
+server.registerTool('loupe_add_frame_note', {
+  title: 'Leave a note on a frame',
+  description: 'Pin an agent note to a frame (optionally at a point), e.g. findings from a review. Shows as a dark pin on the canvas.',
+  inputSchema: { frameId: z.string(), text: z.string(), dx: z.number().optional(), dy: z.number().optional() },
+}, wrap(async (a) => text(await call('POST', '/api/comments', { ...a, author: 'agent' }))));
+
+server.registerTool('loupe_view_image', {
+  title: 'Look at an image',
+  description: 'Fetch an image by URL (e.g. a 21st.dev previewUrl) and return it so you can judge it visually before choosing. Up to 6 per call.',
+  inputSchema: { urls: z.array(z.string()).min(1).max(6) },
+}, wrap(async ({ urls }) => {
+  const content = [];
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const type = (res.headers.get('content-type') ?? 'image/png').split(';')[0];
+      if (!type.startsWith('image/')) throw new Error(`not an image (${type})`);
+      content.push({ type: 'text', text: url }, { type: 'image', data: Buffer.from(await res.arrayBuffer()).toString('base64'), mimeType: type });
+    } catch (e) {
+      content.push({ type: 'text', text: `${url}: ${e.message}` });
+    }
+  }
+  return { content };
+}));
 
 server.registerTool('loupe_screenshot', {
   title: 'Screenshot a frame',

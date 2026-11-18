@@ -14,6 +14,7 @@ export const VIEWPORTS = {
 
 const GAP_X = 160;
 const GAP_Y = 240;
+const LANE_GAP = 120;
 
 export function nameFromPath(p = '/') {
   const clean = p.split(/[?#]/)[0].replace(/^\/|\/$/g, '');
@@ -22,9 +23,11 @@ export function nameFromPath(p = '/') {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+const laneKey = (anchorId, row) => `near:${anchorId}${row ? `:${row}` : ''}`;
+
 export const id = (prefix) => `${prefix}_${randomBytes(4).toString('hex')}`;
 
-const empty = () => ({ version: 1, targets: {}, frames: [], edges: [], comments: [], refs: [] });
+const empty = () => ({ version: 1, targets: {}, frames: [], edges: [], comments: [], refs: [], jobs: [] });
 
 export class Store extends EventEmitter {
   constructor(dir) {
@@ -82,7 +85,7 @@ export class Store extends EventEmitter {
 
   // ---------- lookups ----------
   find(itemId) {
-    for (const kind of ['frames', 'edges', 'comments', 'refs']) {
+    for (const kind of ['frames', 'edges', 'comments', 'refs', 'jobs']) {
       const item = this.board[kind].find((x) => x.id === itemId);
       if (item) return { kind, item };
     }
@@ -103,7 +106,7 @@ export class Store extends EventEmitter {
     return items.length ? Math.max(...items.map((x) => x.y + x.height)) : -GAP_Y;
   }
 
-  place(size, { after, group, near } = {}) {
+  place(size, { after, group, near, row } = {}) {
     if (after) {
       const a = this.frame(after);
       // Push right past anything already sitting in that row.
@@ -112,14 +115,17 @@ export class Store extends EventEmitter {
       return { x, y: a.y };
     }
     if (near) {
-      // Under a frame's row (refs and variants live below what they compare against).
+      // Lanes sit under the flow they inform: variants, or one row of references per app.
+      // A new lane goes below every lane of the anchor's flow and pushes later rows down.
       const anchor = this.find(near)?.item ?? this.board.frames.find((f) => f.group === near);
       if (anchor) {
-        const row = [...this.board.frames, ...this.board.refs].filter((f) => f.y > anchor.y + 4 && f.y < anchor.y + anchor.height + GAP_Y * 3 && f.x >= anchor.x - 4);
-        const lane = row.filter((f) => f.lane === `near:${near}`);
-        if (lane.length) return { x: Math.max(...lane.map((f) => f.x + f.width)) + 48, y: lane[0].y };
-        const groupBottom = Math.max(anchor.y + anchor.height, ...row.map((f) => f.y + f.height));
-        return { x: anchor.x, y: groupBottom + 120 };
+        const key = laneKey(anchor.id, row);
+        const all = [...this.board.frames, ...this.board.refs];
+        const lane = all.filter((f) => f.lane === key);
+        if (lane.length) return { x: Math.max(...lane.map((f) => f.x + f.width)) + 48, y: lane[0].y, lane: key };
+        const block = this.#block(anchor);
+        const top = block.bottom + LANE_GAP; // reflow() settles the real position
+        return { x: anchor.x, y: top, lane: key };
       }
     }
     const inGroup = this.board.frames.filter((f) => f.group === group);
@@ -131,6 +137,52 @@ export class Store extends EventEmitter {
     return { x: 0, y: this.#bottom() + GAP_Y };
   }
 
+  // A flow block: the anchor's row of frames plus every lane hanging under any of them.
+  #block(anchor) {
+    const rowFrames = this.board.frames.filter((f) => f.group === anchor.group && Math.abs(f.y - anchor.y) < 4 && !f.lane);
+    const ids = new Set(rowFrames.map((f) => f.id));
+    const all = [...this.board.frames, ...this.board.refs];
+    const lanes = new Map();
+    for (const it of all) {
+      if (!it.lane) continue;
+      const a = it.lane.split(':')[1];
+      if (!ids.has(a)) continue;
+      if (!lanes.has(it.lane)) lanes.set(it.lane, []);
+      lanes.get(it.lane).push(it);
+    }
+    const members = [...rowFrames, ...[...lanes.values()].flat()];
+    const rowBottom = Math.max(...rowFrames.map((f) => f.y + f.height));
+    const bottom = Math.max(rowBottom, ...members.map((m) => m.y + m.height));
+    return { rowFrames, lanes, members, rowBottom, bottom };
+  }
+
+  // Stack a flow's lanes by their real heights, then move everything below by the difference.
+  reflow(anchorId) {
+    const anchor = this.board.frames.find((f) => f.id === anchorId);
+    if (!anchor) return;
+    const root = anchor.lane ? this.board.frames.find((f) => f.id === anchor.lane.split(':')[1]) ?? anchor : anchor;
+    const block = this.#block(root);
+    const memberSet = new Set(block.members);
+    const oldBottom = block.bottom;
+    let y = block.rowBottom + LANE_GAP;
+    for (const items of block.lanes.values()) {
+      items.sort((a, b) => (a.step ?? 0) - (b.step ?? 0) || a.x - b.x);
+      for (const it of items) it.y = y;
+      y += Math.max(...items.map((i) => i.height)) + LANE_GAP;
+    }
+    const newBottom = block.lanes.size ? y - LANE_GAP : block.rowBottom;
+    const delta = newBottom - oldBottom;
+    if (delta) {
+      for (const it of [...this.board.frames, ...this.board.refs]) {
+        if (!memberSet.has(it) && it.y >= oldBottom - 1) it.y += delta;
+      }
+    }
+  }
+
+  #anchorOf(item) {
+    return item?.lane ? item.lane.split(':')[1] : null;
+  }
+
   // ---------- mutations ----------
   addFrame(input) {
     const vp = VIEWPORTS[input.viewport] ?? VIEWPORTS.desktop;
@@ -139,7 +191,7 @@ export class Store extends EventEmitter {
     let group = input.group;
     if (!group && input.after) group = this.frame(input.after).group;
     group ??= 'Unsorted';
-    const pos = input.x != null && input.y != null ? { x: input.x, y: input.y } : this.place({ width, height }, { after: input.after, group, near: input.near });
+    const pos = input.x != null && input.y != null ? { x: input.x, y: input.y } : this.place({ width, height }, { after: input.after, group, near: input.near, row: input.row });
     const frame = {
       id: id('fr'),
       name: input.name ?? nameFromPath(input.path),
@@ -149,10 +201,10 @@ export class Store extends EventEmitter {
       width,
       height,
       ...pos,
-      ...(input.near ? { lane: `near:${input.near}` } : {}),
       ...(input.note ? { note: input.note } : {}),
     };
     this.board.frames.push(frame);
+    if (frame.lane) this.reflow(this.#anchorOf(frame));
     if (input.after) this.link(input.after, frame.id, input.via ?? '');
     return frame;
   }
@@ -169,6 +221,7 @@ export class Store extends EventEmitter {
     if (!hit) throw new Error(`No item ${itemId}`);
     const { id: _ignored, ...rest } = patch;
     Object.assign(hit.item, rest);
+    if (hit.item.lane && ('height' in rest || 'width' in rest)) this.reflow(this.#anchorOf(hit.item));
     return hit.item;
   }
 
@@ -176,6 +229,13 @@ export class Store extends EventEmitter {
     const hit = this.find(itemId);
     if (!hit) return false;
     this.board[hit.kind] = this.board[hit.kind].filter((x) => x.id !== itemId);
+    // Close the gap in a lane (a row of references or variants).
+    if (hit.item.lane) {
+      for (const it of [...this.board.frames, ...this.board.refs]) {
+        if (it.lane === hit.item.lane && it.x > hit.item.x) it.x -= hit.item.width + 48;
+      }
+      this.reflow(this.#anchorOf(hit.item));
+    }
     if (hit.kind === 'frames') {
       this.board.edges = this.board.edges.filter((e) => e.from !== itemId && e.to !== itemId);
       this.board.comments = this.board.comments.filter((c) => c.frameId !== itemId);
@@ -214,10 +274,17 @@ export class Store extends EventEmitter {
     return c;
   }
 
+  addJob(input) {
+    const job = { id: id('jb'), status: 'running', activity: [], startedAt: new Date().toISOString(), ...input };
+    this.board.jobs.unshift(job);
+    this.board.jobs = this.board.jobs.slice(0, 40);
+    return job;
+  }
+
   addRef(input) {
     const width = input.width ?? 390;
     const height = input.height ?? 844;
-    const pos = input.x != null && input.y != null ? { x: input.x, y: input.y } : this.place({ width, height }, { near: input.near, group: input.group });
+    const pos = input.x != null && input.y != null ? { x: input.x, y: input.y } : this.place({ width, height }, { near: input.near, group: input.group, row: input.row });
     const ref = {
       id: id('rf'),
       kind: input.kind ?? 'image',
@@ -225,13 +292,15 @@ export class Store extends EventEmitter {
       caption: input.caption ?? '',
       source: input.source ?? '',
       sourceUrl: input.sourceUrl ?? null,
-      group: input.group ?? (input.near ? this.find(input.near)?.item?.group : null) ?? 'References',
+      group: input.group ?? (input.near ? (this.find(input.near)?.item?.group ?? input.near) : null) ?? 'References',
+      step: input.step ?? null,
       width,
       height,
+      ...(input.component ? { component: input.component } : {}),
       ...pos,
-      ...(input.near ? { lane: `near:${input.near}` } : {}),
     };
     this.board.refs.push(ref);
+    if (ref.lane) this.reflow(this.#anchorOf(ref));
     return ref;
   }
 }
