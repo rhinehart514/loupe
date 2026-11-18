@@ -13,7 +13,12 @@ window.addEventListener('message', (e) => {
   const m = e.data;
   if (!m?.loupe) return;
   if (!Object.values(state.targets).some((t) => t.proxy === e.origin)) return;
-  if (player && e.source === player.iframe?.contentWindow) { player.onMessage(m); return; }
+  if (player && e.source === player.iframe?.contentWindow) {
+    // Keys pressed while focus is inside the playing app still drive the canvas (Esc closes).
+    if (m.type === 'key') handleKey({ key: m.key, shiftKey: !!m.shiftKey, metaKey: !!m.mod, ctrlKey: false, preventDefault() {}, fromFrame: true });
+    else player.onMessage(m);
+    return;
+  }
   const id = frameIdForSource(e.source);
   const f = id && frameById(id);
   if (!f) return;

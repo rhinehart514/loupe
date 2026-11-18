@@ -6,6 +6,7 @@ import { state, frameById, srcFor } from './state.js';
 import { toast } from './toast.js';
 
 export let player = null;
+let tokens = 0; // unique across players, so a stale run can never drive a newer one
 
 export function flowChain(startId) {
   let head = frameById(startId);
@@ -103,7 +104,7 @@ export function playFlow(id) {
     }
     if (token === player?.token) setCaption(`Done · ${chain.length} steps`);
   }
-  function start() { player.token += 1; player.paused = false; playBtn.textContent = 'Pause'; run(player.token); }
+  function start() { player.token = ++tokens; player.paused = false; playBtn.textContent = 'Pause'; run(player.token); }
   function pause() { player.paused = true; playBtn.textContent = 'Play'; }
   function resume() { player.paused = false; playBtn.textContent = 'Pause'; }
   start();
@@ -111,7 +112,7 @@ export function playFlow(id) {
 
 export function closePlayer() {
   if (!player) return;
-  player.token += 1;
+  player.token = ++tokens;
   player.root.remove();
   player = null;
 }

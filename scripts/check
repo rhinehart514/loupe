@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Syntax-check every JS file, then run the whole test suite.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+files=$(git ls-files --cached --others --exclude-standard '*.js' '*.mjs' | grep -v '^boards/' || true)
+fail=0
+for f in $files; do
+  if ! node --check "$f" 2>/tmp/loupe-check.$$; then
+    echo "syntax error: $f"; cat /tmp/loupe-check.$$; fail=1
+  fi
+done
+rm -f /tmp/loupe-check.$$
+[ "$fail" = 0 ] || exit 1
+echo "syntax ok ($(echo "$files" | wc -w | tr -d ' ') files)"
+node --test --test-timeout=120000 test/*.test.mjs

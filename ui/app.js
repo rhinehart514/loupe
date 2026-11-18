@@ -21,6 +21,7 @@ import './messages.js';
 import './features.js';
 import { renderToolbar } from './toolbar.js';
 import { renderInspector } from './inspector.js';
+import { els } from './frames.js';
 
 // ---------- left tabs ----------
 function buildTabs() {
@@ -78,6 +79,9 @@ applyView({ interactive: false });
 renderToolbar();
 renderInspector();
 connect();
+
+// A handle for tests and the devtools console. Not an API.
+window.loupe = { state, registry, els };
 
 // While space is held, shields stay up so dragging pans instead of clicking into the app.
 document.head.append(h('style', {}, 'body.space .frame .shield{display:block!important}'));

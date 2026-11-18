@@ -86,10 +86,18 @@ function moveSelection(e, r, id) {
   const moving = new Set(items.map((it) => it.id));
   let dx = 0;
   let dy = 0;
+  let sdx = 0;
+  let sdy = 0;
+  const grab = start.pos.get(id);
   const dragState = {
     ids: moving,
     has: (x) => moving.has(x),
-    pos: (it) => (moving.has(it.id) ? { ...it, x: snap(start.pos.get(it.id).x + dx), y: snap(start.pos.get(it.id).y + dy) } : it),
+    // The grabbed item snaps to the grid; everything else keeps its offset from it.
+    pos: (it) => {
+      if (!moving.has(it.id)) return it;
+      const p = start.pos.get(it.id);
+      return { ...it, x: p.x + sdx, y: p.y + sdy };
+    },
   };
   let raf = 0;
   const paint = () => {
@@ -104,6 +112,8 @@ function moveSelection(e, r, id) {
       dy = (ev.clientY - start.y) / state.view.z;
       if (!moved && Math.hypot(dx * state.view.z, dy * state.view.z) < 3) return;
       if (!moved) { moved = true; state.dragging = dragState; }
+      sdx = snap(grab.x + dx) - grab.x;
+      sdy = snap(grab.y + dy) - grab.y;
       raf ||= requestAnimationFrame(paint);
     },
     up: () => {
@@ -122,6 +132,8 @@ function moveSelection(e, r, id) {
 canvas.addEventListener('pointerdown', (e) => {
   if (e.target.closest('#toolbar, #overlay, #player')) return;
   const r = canvas.getBoundingClientRect();
+  // Working on the canvas takes keyboard focus back from a frame or a panel field.
+  if (document.activeElement !== canvas && !e.target.closest('input, textarea, select')) canvas.focus({ preventScroll: true });
   const pin = e.target.closest('.pin');
   if (pin) { e.stopPropagation(); openThread(pin.dataset.comment); return; }
   closePop();

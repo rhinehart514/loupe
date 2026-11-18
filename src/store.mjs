@@ -123,6 +123,7 @@ export class Store extends EventEmitter {
         }, 60);
       });
     } catch { /* dir vanished */ }
+    this.watcher?.unref?.();
   }
 
   close() { this.watcher?.close(); }
