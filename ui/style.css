@@ -391,3 +391,14 @@ code.install { font: 10.5px/15px var(--mono); color: var(--muted); background: v
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* ---------- module seams ---------- */
+#tabpanels { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#tabpanels > [hidden] { display: none; }
+.layer-world { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; }
+.layer-screen { position: absolute; inset: 0; pointer-events: none; }
+.layer-screen > * { pointer-events: auto; }
+.marquee {
+  position: absolute; pointer-events: none !important; border: 1px solid var(--accent);
+  background: var(--accent-soft); border-radius: 2px;
+}

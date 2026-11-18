@@ -1,5 +1,8 @@
 // A tiny SPA to exercise Loupe: client-side routes, buttons, a form.
 import http from 'node:http';
+import { parseArgs } from 'node:util';
+const { values: args } = parseArgs({ options: { port: { type: 'string', short: 'p' } }, strict: false });
+const PORT = Number(args.port ?? process.env.DEMO_PORT ?? process.env.PORT ?? 5199);
 const page = `<!doctype html><html><head><meta charset="utf-8"><title>Demo</title>
 <style>body{font:15px/1.5 -apple-system,Inter,sans-serif;margin:0;color:#141414;background:#fafaf9}
 nav{display:flex;gap:16px;padding:16px 32px;border-bottom:1px solid #e7e5e4}a{color:inherit}
@@ -12,11 +15,13 @@ const views={
  '/':()=>'<h1>Buffalo, building</h1><p>What people here are making this week.</p><button data-go="/projects">See projects</button>',
  '/projects':()=>'<h1>Projects</h1><div class="card">RodentRadar</div><div class="card">Strelva</div><button data-go="/projects/new">Add project</button>',
  '/projects/new':()=>'<h1>New project</h1><input placeholder="Name"> <button data-go="/projects?created=1">Create</button>',
- '/profile':()=>'<h1>Profile</h1><p>Nothing here yet.</p>'};
+ '/profile':()=>'<h1>Profile</h1><p>Nothing here yet.</p>',
+ // A stand-in for a heavy dev-mode app: lots of DOM and a long boot task. Used by test/perf.mjs.
+ '/heavy':()=>{const t=performance.now();while(performance.now()-t<120){}return '<h1>Heavy</h1>'+Array.from({length:1500},(_,i)=>'<div class=card>Item '+i+'<button>Open</button></div>').join('');}};
 function render(){const v=views[location.pathname]||(()=>'<h1>Not found</h1>');document.getElementById('m').innerHTML=v();}
 function go(p){history.pushState({},'',p);render();}
 document.addEventListener('click',e=>{const a=e.target.closest('[data-link]');if(a){e.preventDefault();go(a.getAttribute('href'));}
  const b=e.target.closest('[data-go]');if(b)go(b.dataset.go);});
 addEventListener('popstate',render);render();
 </script></body></html>`;
-http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY' }); res.end(page); }).listen(5199, () => console.log('demo on http://localhost:5199'));
+http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY' }); res.end(page); }).listen(PORT, function () { console.log(`demo on http://localhost:${this.address().port}`); });

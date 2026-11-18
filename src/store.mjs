@@ -27,24 +27,56 @@ const laneKey = (anchorId, row) => `near:${anchorId}${row ? `:${row}` : ''}`;
 
 export const id = (prefix) => `${prefix}_${randomBytes(4).toString('hex')}`;
 
-const empty = () => ({ version: 1, targets: {}, frames: [], edges: [], comments: [], refs: [], jobs: [] });
+// Collections on the board. Features add their own with Store.registerKind().
+const KINDS = new Map([
+  ['frames', { undoable: true }],
+  ['edges', { undoable: true }],
+  ['comments', { undoable: true }],
+  ['refs', { undoable: true }],
+  ['jobs', { undoable: false }],
+]);
 
+const empty = () => ({ version: 1, targets: {}, ...Object.fromEntries([...KINDS.keys()].map((k) => [k, []])) });
+const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+const UNDO_MAX = 200;
+
+// Every commit diffs the board against what was last committed and emits ops:
+//   { op: 'add', kind, id, value, index } | { op: 'update', kind, id, patch, unset? } | { op: 'remove', kind, id }
+// Board-level fields (targets) travel as { op: 'update', kind: 'board', patch }.
+// Diffing (instead of instrumenting every setter) means any mutation path, including
+// reflow, jobs streaming and direct edits by features, produces correct ops.
 export class Store extends EventEmitter {
+  // A feature-owned collection on the board, e.g. Store.registerKind('variants').
+  // Must be called before the Store is constructed (feature modules run at import time).
+  static registerKind(name, { undoable = true } = {}) {
+    if (!KINDS.has(name)) KINDS.set(name, { undoable });
+  }
+
+  static kinds() { return [...KINDS.keys()]; }
+
   constructor(dir) {
     super();
+    this.setMaxListeners(50);
     this.dir = dir;
     this.file = path.join(dir, 'board.json');
     this.refsDir = path.join(dir, 'refs');
     fs.mkdirSync(this.refsDir, { recursive: true });
     this.board = this.#read() ?? empty();
     this.lastWritten = JSON.stringify(this.board, null, 2);
+    this.version = 0;
+    this.undoStack = [];
+    this.redoStack = [];
+    this.#snapshotShadow();
     if (!fs.existsSync(this.file)) this.#write();
+    this.#gcRefs();
     this.#watch();
   }
 
   #read() {
     try {
-      return { ...empty(), ...JSON.parse(fs.readFileSync(this.file, 'utf8')) };
+      const b = { ...empty(), ...JSON.parse(fs.readFileSync(this.file, 'utf8')) };
+      for (const k of KINDS.keys()) if (!Array.isArray(b[k])) b[k] = [];
+      return b;
     } catch {
       return null;
     }
@@ -59,34 +91,183 @@ export class Store extends EventEmitter {
     this.lastWritten = text;
   }
 
-  #watch() {
-    let timer;
-    fs.watch(this.dir, (_, name) => {
-      if (name !== 'board.json') return;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        let text;
-        try { text = fs.readFileSync(this.file, 'utf8'); } catch { return; }
-        if (text === this.lastWritten) return;
-        const next = this.#read();
-        if (!next) return; // mid-edit or invalid JSON: keep the last good board
-        this.board = next;
-        this.lastWritten = text;
-        this.emit('change', this.board);
-      }, 60);
-    });
+  // Reference images stay on disk after a delete so undo can bring them back. Anything
+  // unreferenced when the server starts (no undo history survives a restart) is removed.
+  #gcRefs() {
+    try {
+      const used = new Set(this.board.refs.map((r) => r.file));
+      for (const f of fs.readdirSync(this.refsDir)) if (!used.has(f)) fs.rm(path.join(this.refsDir, f), () => {});
+    } catch { /* no refs dir */ }
   }
 
+  #watch() {
+    let timer;
+    try {
+      this.watcher = fs.watch(this.dir, (_, name) => {
+        if (name !== 'board.json') return;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          let text;
+          try { text = fs.readFileSync(this.file, 'utf8'); } catch { return; }
+          if (text === this.lastWritten) return;
+          const next = this.#read();
+          if (!next) return; // mid-edit or invalid JSON: keep the last good board
+          this.board = next;
+          this.lastWritten = text;
+          this.version += 1;
+          this.undoStack = [];
+          this.redoStack = [];
+          this.#snapshotShadow();
+          this.emit('snapshot', { version: this.version });
+          this.emit('change', this.board);
+        }, 60);
+      });
+    } catch { /* dir vanished */ }
+  }
+
+  close() { this.watcher?.close(); }
+
+  // ---------- ops ----------
+  #snapshotShadow() {
+    this.shadow = new Map();
+    for (const kind of KINDS.keys()) {
+      this.shadow.set(kind, new Map((this.board[kind] ?? []).map((x, i) => [x.id, { json: JSON.stringify(x), value: clone(x), i }])));
+    }
+    this.shadowBoard = JSON.stringify(this.#boardFields());
+  }
+
+  #boardFields() {
+    const out = {};
+    for (const [k, v] of Object.entries(this.board)) if (!KINDS.has(k)) out[k] = v;
+    return out;
+  }
+
+  // Ops (and their inverses) since the last commit.
+  #diff() {
+    const ops = [];
+    const inverse = [];
+    for (const kind of KINDS.keys()) {
+      const list = this.board[kind] ?? (this.board[kind] = []);
+      const before = this.shadow.get(kind) ?? new Map();
+      const seen = new Set();
+      list.forEach((item, index) => {
+        seen.add(item.id);
+        const prev = before.get(item.id);
+        const json = JSON.stringify(item);
+        if (!prev) {
+          ops.push({ op: 'add', kind, id: item.id, value: clone(item), index });
+          inverse.push({ op: 'remove', kind, id: item.id });
+          return;
+        }
+        if (prev.json === json) return;
+        const patch = {};
+        const back = {};
+        const unset = [];
+        const backUnset = [];
+        for (const [k, v] of Object.entries(item)) {
+          if (JSON.stringify(v) !== JSON.stringify(prev.value[k])) {
+            patch[k] = clone(v);
+            if (k in prev.value) back[k] = clone(prev.value[k]); else backUnset.push(k);
+          }
+        }
+        for (const k of Object.keys(prev.value)) if (!(k in item)) { unset.push(k); back[k] = clone(prev.value[k]); }
+        ops.push({ op: 'update', kind, id: item.id, patch, ...(unset.length ? { unset } : {}) });
+        inverse.push({ op: 'update', kind, id: item.id, patch: back, ...(backUnset.length ? { unset: backUnset } : {}) });
+      });
+      for (const [itemId, prev] of before) {
+        if (seen.has(itemId)) continue;
+        ops.push({ op: 'remove', kind, id: itemId });
+        inverse.push({ op: 'add', kind, id: itemId, value: prev.value, index: prev.i });
+      }
+    }
+    const fields = JSON.stringify(this.#boardFields());
+    if (fields !== this.shadowBoard) {
+      const prev = JSON.parse(this.shadowBoard);
+      const cur = JSON.parse(fields);
+      const patch = {};
+      const back = {};
+      for (const k of new Set([...Object.keys(prev), ...Object.keys(cur)])) {
+        if (JSON.stringify(prev[k]) !== JSON.stringify(cur[k])) { patch[k] = cur[k] ?? null; back[k] = prev[k] ?? null; }
+      }
+      ops.push({ op: 'update', kind: 'board', id: 'board', patch });
+      inverse.push({ op: 'update', kind: 'board', id: 'board', patch: back });
+    }
+    return { ops, inverse: inverse.reverse() };
+  }
+
+  // Write, diff and broadcast. Returns { version, ops, inverse }.
   commit() {
     this.#write();
+    const { ops, inverse } = this.#diff();
+    if (!ops.length) return { version: this.version, ops, inverse };
+    const from = this.version;
+    this.version += 1;
+    this.#snapshotShadow();
+    this.emit('ops', { from, version: this.version, ops });
     this.emit('change', this.board);
-    return this.board;
+    return { version: this.version, ops, inverse };
+  }
+
+  // Run a human edit as one undoable step. Pending changes from others (an agent job
+  // streaming) are committed first so they don't end up in this step.
+  transact(fn, { label = '', undoable = true } = {}) {
+    this.commit();
+    const out = fn();
+    const { ops, inverse } = this.commit();
+    if (undoable) this.#record({ ops, inverse, label });
+    return out;
+  }
+
+  #record({ ops, inverse, label }) {
+    const keep = (o) => o.kind === 'board' ? false : KINDS.get(o.kind)?.undoable;
+    const fwd = ops.filter(keep);
+    const inv = inverse.filter(keep);
+    if (!fwd.length) return;
+    this.undoStack.push({ ops: fwd, inverse: inv, label, at: Date.now() });
+    if (this.undoStack.length > UNDO_MAX) this.undoStack.shift();
+    this.redoStack = [];
+  }
+
+  // Apply ops to the board (used by undo/redo and batch edits). Validates nothing beyond ids.
+  applyOps(ops) {
+    for (const o of ops) {
+      if (o.kind === 'board') { Object.assign(this.board, clone(o.patch)); continue; }
+      const list = this.board[o.kind] ?? (this.board[o.kind] = []);
+      const at = list.findIndex((x) => x.id === o.id);
+      if (o.op === 'add') {
+        if (at >= 0) continue;
+        list.splice(Math.min(o.index ?? list.length, list.length), 0, clone(o.value));
+      } else if (o.op === 'remove') {
+        if (at >= 0) list.splice(at, 1);
+      } else if (o.op === 'update') {
+        if (at < 0) continue;
+        Object.assign(list[at], clone(o.patch));
+        for (const k of o.unset ?? []) delete list[at][k];
+      }
+    }
+  }
+
+  undo() { return this.#travel(this.undoStack, this.redoStack, 'inverse'); }
+  redo() { return this.#travel(this.redoStack, this.undoStack, 'ops'); }
+
+  #travel(from, to, side) {
+    const entry = from.pop();
+    if (!entry) return { ok: false, canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0 };
+    this.commit();
+    this.applyOps(entry[side]);
+    this.commit();
+    to.push(entry);
+    return { ok: true, label: entry.label, canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0 };
+  }
+
+  history() {
+    return { canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0, undo: this.undoStack.at(-1)?.label ?? null, redo: this.redoStack.at(-1)?.label ?? null };
   }
 
   // ---------- lookups ----------
   find(itemId) {
-    for (const kind of ['frames', 'edges', 'comments', 'refs', 'jobs']) {
-      const item = this.board[kind].find((x) => x.id === itemId);
+    for (const kind of KINDS.keys()) {
+      const item = this.board[kind]?.find((x) => x.id === itemId);
       if (item) return { kind, item };
     }
     return null;
@@ -221,7 +402,7 @@ export class Store extends EventEmitter {
   update(itemId, patch) {
     const hit = this.find(itemId);
     if (!hit) throw new Error(`No item ${itemId}`);
-    const { id: _ignored, ...rest } = patch;
+    const { id: _ignored, ...rest } = patch ?? {};
     Object.assign(hit.item, rest);
     if (hit.item.lane && ('height' in rest || 'width' in rest)) this.reflow(this.#anchorOf(hit.item));
     return hit.item;
@@ -241,9 +422,6 @@ export class Store extends EventEmitter {
     if (hit.kind === 'frames') {
       this.board.edges = this.board.edges.filter((e) => e.from !== itemId && e.to !== itemId);
       this.board.comments = this.board.comments.filter((c) => c.frameId !== itemId);
-    }
-    if (hit.kind === 'refs' && hit.item.file) {
-      fs.rm(path.join(this.refsDir, hit.item.file), () => {});
     }
     return true;
   }

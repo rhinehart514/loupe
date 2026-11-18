@@ -149,6 +149,12 @@
     }
     const t = e.target;
     const typing = t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName));
+    // Undo / redo the canvas, unless you're editing text in the app.
+    if ((e.metaKey || e.ctrlKey) && /^[zy]$/i.test(e.key) && !typing) {
+      e.preventDefault();
+      send({ type: 'key', key: e.key, mod: true, shiftKey: e.shiftKey });
+      return;
+    }
     const shortcut = /^[vhcrifp]$/i.test(e.key) || (e.shiftKey && /^(Digit1|Digit2)$/.test(e.code));
     if (e.key === 'Escape' || (!typing && !e.metaKey && !e.ctrlKey && shortcut)) {
       if (e.key !== 'Escape') e.preventDefault();

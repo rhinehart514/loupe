@@ -4,15 +4,20 @@
 //   injected into every HTML page. Frames are iframes of those proxies, so every frame is
 //   the real product, and the injected script reports picks, clicks and navigation back to
 //   the canvas over postMessage. Any dev server works; any worktree can be a target.
+//
+// This file is infrastructure: targets and proxies, the event stream, HTTP and routing.
+// Everything you can do with the board lives in src/features/ (see ARCHITECTURE.md).
 import http from 'node:http';
 import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import httpProxy from 'http-proxy';
-import { Store, id } from './store.mjs';
+import features from './features/index.mjs';
+import { Store } from './store.mjs';
 import { PagePool, sigOf } from './pool.mjs';
 import { JobRunner } from './jobs.mjs';
+import { Stills } from './stills.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(HERE, '..', 'ui');
@@ -32,7 +37,8 @@ const MIME = {
   '.json': 'application/json',
 };
 
-const EXT_FOR = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'image/svg+xml': '.svg' };
+// Feature-owned board collections must exist before the Store reads the board.
+for (const f of features) for (const [kind, opts] of Object.entries(f.kinds ?? {})) Store.registerKind(kind, opts);
 
 export async function startLoupe({ root, board, target, port = 4400, name }) {
   const store = new Store(board ?? path.join(root, '.loupe'));
@@ -40,51 +46,43 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
   const project = name ?? path.basename(path.resolve(root));
   const jobs = new JobRunner({ store, uiUrl: uiOrigin, repo: path.resolve(root) });
   const pool = new PagePool({ max: Number(process.env.LOUPE_POOL ?? 6) });
-  const snaps = new Map(); // frameId -> { sig, rev, buf, type, v, pending }
-  let rev = 0;
-  let interest = new Set();
+  const runtime = new Map(); // name -> { url, port, proxyUrl, up, server, proxy }
   const frameUrl = (f) => {
     const t = runtime.get(f.target);
     if (!t) throw new Error(`Unknown target ${f.target}`);
     return t.proxyUrl + f.path;
   };
-  function refreshSnap(f) {
-    const s = snaps.get(f.id) ?? { v: 0 };
-    snaps.set(f.id, s);
-    if (s.pending) return s.pending;
-    const startRev = rev;
-    s.pending = pool.run(async () => {
-      const cur = store.board.frames.find((x) => x.id === f.id);
-      if (!cur) return;
-      const sig = sigOf(frameUrl(cur), cur);
-      if (s.buf && s.sig === sig && s.rev === rev) return;
-      const buf = await pool.screenshot(cur.id, frameUrl(cur), cur, { type: 'jpeg', quality: 70 });
-      Object.assign(s, { sig, rev: startRev, buf, type: 'image/jpeg', v: s.v + 1 });
-      sendEvent('snap', { id: cur.id, v: s.v });
-    }).catch(() => {}).finally(() => { s.pending = null; });
-    return s.pending;
+
+  // ---------- events ----------
+  const clients = new Set();
+  const targetsView = () => Object.fromEntries([...runtime].map(([k, t]) => [k, { url: t.url, proxy: t.proxyUrl, up: t.up }]));
+  const snapshot = () => ({ version: store.version, project, board: store.board, targets: targetsView(), snaps: stills.versions(), history: store.history() });
+  function sendEvent(type, data) {
+    const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const res of clients) res.write(msg);
   }
+  const stills = new Stills({ store, pool, frameUrl, sigOf, sendEvent });
+  // Mutations stream as ops with a version; clients that see a gap ask for a snapshot.
+  store.on('ops', (e) => sendEvent('ops', { ...e, history: store.history() }));
+  store.on('snapshot', () => sendEvent('snapshot', snapshot()));
+  const broadcastTargets = () => sendEvent('targets', targetsView());
 
   // Code changes: hot reload updates warm pages; stills the canvas is showing get refreshed.
   const IGNORE = /(^|[\\/])(node_modules|\.git|\.next|\.turbo|\.vercel|dist|build|out|coverage|test-results|playwright-report|\.loupe|boards|tmp)([\\/]|$)/;
   let codeTimer;
+  let codeWatch;
   try {
-    fs.watch(path.resolve(root), { recursive: true }, (_, file) => {
+    codeWatch = fs.watch(path.resolve(root), { recursive: true }, (_, file) => {
       if (!file || IGNORE.test(file) || /\.(log|tsbuildinfo)$/.test(file)) return;
       pool.codeChanged();
       clearTimeout(codeTimer);
-      codeTimer = setTimeout(() => {
-        rev += 1;
-        for (const id of interest) {
-          const f = store.board.frames.find((x) => x.id === id);
-          if (f && snaps.get(id)?.buf) refreshSnap(f);
-        }
-      }, 400);
+      codeTimer = setTimeout(() => stills.codeChanged(), 400);
     });
   } catch { /* recursive watch unsupported: snapshots refresh on request */ }
 
   // ---------- targets ----------
-  const runtime = new Map(); // name -> { url, port, proxyUrl, up, server }
+  // Features can see every proxied request (to mock the network, say) and every HTML page.
+  const proxyHooks = { request: [], html: [] };
   let nextPort = port + 1;
 
   async function startTarget(tname, url) {
@@ -94,29 +92,27 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
       existing.proxy.options.target = url;
       return existing;
     }
-    let tport = nextPort++;
-    while (!(await isFree(tport))) tport = nextPort++;
     // A different site from the canvas (localhost) so Chromium gives frames their own
     // processes: heavy app frames can't block panning and zooming.
-    const proxyUrl = `http://${process.env.LOUPE_PROXY_HOST ?? '127.0.0.1'}:${tport}`;
+    const host = process.env.LOUPE_PROXY_HOST ?? '127.0.0.1';
     const proxy = httpProxy.createProxyServer({ target: url, ws: true, changeOrigin: true, selfHandleResponse: true, xfwd: false });
-    const entry = { url, port: tport, proxyUrl, up: null, proxy };
+    const entry = { name: tname, url, port: 0, proxyUrl: '', up: null, proxy };
 
-    const targetOrigin = new URL(url).origin;
     proxy.on('proxyReq', (preq) => {
+      const targetOrigin = new URL(entry.url).origin;
       preq.setHeader('accept-encoding', 'identity');
       // Dev servers (Next, Vite) check Origin on dev resources; present as the app itself.
       if (preq.getHeader('origin')) preq.setHeader('origin', targetOrigin);
       const ref = preq.getHeader('referer');
-      if (ref) preq.setHeader('referer', String(ref).replace(proxyUrl, targetOrigin));
+      if (ref) preq.setHeader('referer', String(ref).replace(entry.proxyUrl, targetOrigin));
     });
-    proxy.on('proxyReqWs', (preq) => { if (preq.getHeader('origin')) preq.setHeader('origin', targetOrigin); });
+    proxy.on('proxyReqWs', (preq) => { if (preq.getHeader('origin')) preq.setHeader('origin', new URL(entry.url).origin); });
     proxy.on('proxyRes', (pres, req, res) => {
       const headers = { ...pres.headers };
       delete headers['x-frame-options'];
       delete headers['content-security-policy'];
       delete headers['content-security-policy-report-only'];
-      if (headers.location) headers.location = headers.location.replace(entry.url.replace(/\/$/, ''), proxyUrl);
+      if (headers.location) headers.location = headers.location.replace(entry.url.replace(/\/$/, ''), entry.proxyUrl);
       const type = String(headers['content-type'] ?? '');
       if (!type.includes('text/html')) {
         res.writeHead(pres.statusCode, headers);
@@ -129,6 +125,7 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
         let html = Buffer.concat(chunks).toString('utf8');
         const tag = `<script>window.__LOUPE__=${JSON.stringify({ ui: uiOrigin, target: tname })}</script><script src="${uiOrigin}/inject.js"></script>`;
         html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + tag) : tag + html;
+        for (const fn of proxyHooks.html) html = fn(html, { req, target: tname }) ?? html;
         delete headers['content-length'];
         delete headers['transfer-encoding'];
         res.writeHead(pres.statusCode, headers);
@@ -142,9 +139,25 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
       } else if (res?.destroy) res.destroy();
     });
 
-    const server = http.createServer((req, res) => proxy.web(req, res));
+    const server = http.createServer(async (req, res) => {
+      for (const fn of proxyHooks.request) {
+        try { if (await fn(req, res, { target: tname, entry })) return; } catch (e) { console.error('proxy hook', e); }
+      }
+      proxy.web(req, res);
+    });
     server.on('upgrade', (req, socket, head) => proxy.ws(req, socket, head));
-    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(tport, resolve); });
+    for (;;) {
+      let tport = nextPort++;
+      while (!(await isFree(tport))) tport = nextPort++;
+      try {
+        await new Promise((resolve, reject) => { server.once('error', reject); server.listen(tport, resolve); });
+        entry.port = tport;
+        break;
+      } catch (e) {
+        if (e.code !== 'EADDRINUSE') throw e; // lost a race for the port: take the next one
+      }
+    }
+    entry.proxyUrl = `http://${host}:${entry.port}`;
     entry.server = server;
     runtime.set(tname, entry);
     return entry;
@@ -167,173 +180,44 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
       } catch { up = false; }
       if (up !== t.up) { t.up = up; changed = true; }
     }));
-    if (changed) broadcast();
+    if (changed) broadcastTargets();
   }
   const health = setInterval(checkTargets, 3000);
   checkTargets();
-
-  // ---------- events ----------
-  const clients = new Set();
-  const payload = () => JSON.stringify({
-    project,
-    board: store.board,
-    targets: Object.fromEntries([...runtime].map(([k, t]) => [k, { url: t.url, proxy: t.proxyUrl, up: t.up }])),
-    snaps: Object.fromEntries([...snaps].filter(([, v]) => v.v).map(([k, v]) => [k, v.v])),
-  });
-  function sendEvent(type, data) {
-    const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
-    for (const res of clients) res.write(msg);
-  }
-  function broadcast() {
-    const data = `data: ${payload()}\n\n`;
-    for (const res of clients) res.write(data);
-  }
-  store.on('change', broadcast);
 
   // ---------- API ----------
   const routes = [];
   const route = (method, pattern, fn) => routes.push({ method, re: new RegExp(`^${pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`), fn });
 
-  route('GET', '/api/board', () => JSON.parse(payload()));
-
-  route('POST', '/api/frames', ({ body }) => {
-    const list = Array.isArray(body.frames) ? body.frames : [body];
-    const created = [];
-    for (const f of list) {
-      // `after` may refer to a frame created earlier in the same call by its index ("#0").
-      const after = typeof f.after === 'string' && f.after.startsWith('#') ? created[Number(f.after.slice(1))]?.id : f.after;
-      created.push(store.addFrame({ ...f, after }));
-    }
-    store.commit();
-    return { frames: created };
-  });
-
-  route('POST', '/api/edges', ({ body }) => {
-    const edge = store.link(body.from, body.to, body.label, body.action);
-    store.commit();
-    return edge;
-  });
-
-  route('PATCH', '/api/items/:id', ({ params, body }) => {
-    const item = store.update(params.id, body);
-    store.commit();
-    return item;
-  });
-
-  route('DELETE', '/api/items/:id', ({ params }) => {
-    pool.forget(params.id);
-    snaps.delete(params.id);
-    const ok = store.remove(params.id);
-    store.commit();
-    return { ok };
-  });
-
-  route('POST', '/api/comments', ({ body }) => {
-    const c = store.addComment(body);
-    store.commit();
-    return c;
-  });
-
-  route('POST', '/api/comments/:id/reply', ({ params, body }) => {
-    const c = store.reply(params.id, body);
-    store.commit();
-    return c;
-  });
-
-  route('POST', '/api/refs', async ({ body }) => {
-    const items = Array.isArray(body.refs) ? body.refs : [body];
-    // Download everything first; one dead image (expired CDN link) shouldn't sink the batch.
-    const saved = await Promise.allSettled(items.map((r) => saveRef(store.refsDir, r)));
-    const created = [];
-    const failed = [];
-    saved.forEach((res, i) => {
-      if (res.status === 'fulfilled') created.push(store.addRef({ ...items[i], file: res.value }));
-      else failed.push({ index: i, url: items[i].url ?? items[i].path ?? null, error: res.reason?.message ?? String(res.reason) });
-    });
-    store.commit();
-    return { refs: created, ...(failed.length ? { failed } : {}) };
-  });
-
-  route('POST', '/api/jobs', ({ body }) => jobs.start(body));
-  route('POST', '/api/jobs/:id/cancel', ({ params }) => jobs.cancel(params.id));
-
-  route('GET', '/api/targets', () => JSON.parse(payload()).targets);
-  route('POST', '/api/targets', async ({ body }) => {
-    if (!body.name || !body.url) throw new Error('name and url are required');
-    store.board.targets[body.name] = body.url;
-    const t = await startTarget(body.name, body.url);
-    store.commit();
-    checkTargets();
-    return { name: body.name, url: t.url, proxy: t.proxyUrl };
-  });
-
-  // ---------- agent senses: warm pages ----------
-  route('GET', '/api/shot/:id', async ({ params, url }) => {
-    const f = store.frame(params.id);
-    const png = await pool.screenshot(f.id, frameUrl(f), f, { fullPage: url.searchParams.get('full') === '1' });
-    return { __raw: png, type: 'image/png' };
-  });
-
-  route('GET', '/api/inspect/:id', async ({ params, url }) => {
-    const f = store.frame(params.id);
-    const outline = await pool.inspect(f.id, frameUrl(f), f, { selector: url.searchParams.get('selector') || null, maxNodes: Number(url.searchParams.get('max') ?? 220) });
-    return { outline };
-  });
-
-  route('GET', '/api/check/:id', async ({ params }) => {
-    const f = store.frame(params.id);
-    return { issues: await pool.check(f.id, frameUrl(f), f) };
-  });
-
-  // Drive a frame's state with steps. With `capture`, the state you end in becomes a new
-  // frame (path + replayable steps), linked from this one.
-  route('POST', '/api/act/:id', async ({ params, body }) => {
-    const f = store.frame(params.id);
-    if (!Array.isArray(body.steps) || !body.steps.length) throw new Error('steps required');
-    const r = await pool.act(f.id, frameUrl(f), f, body.steps);
-    let frame = null;
-    if (body.capture) {
-      const c = body.capture === true ? {} : body.capture;
-      const last = body.steps[body.steps.length - 1];
-      frame = store.addFrame({
-        name: c.name ?? `${f.name} · ${last.label ?? last.do}`,
-        group: c.group ?? f.group,
-        path: r.path,
-        target: f.target,
-        width: f.width,
-        height: f.height,
-        after: c.near ? undefined : f.id,
-        near: c.near,
-        via: c.via ?? last.label ?? (last.selector ? `${last.do} ${last.selector}` : last.do),
-        action: body.steps,
-        note: c.note,
-      });
-      if (r.steps.length) frame.steps = r.steps;
-      store.commit();
-      snaps.set(frame.id, { sig: sigOf(frameUrl(frame), frame), rev, buf: r.png, type: 'image/png', v: 1 });
-    }
-    return { path: r.path, navigated: r.navigated, steps: r.steps, log: r.log, errors: r.errors, frame, png: r.png.toString('base64') };
-  });
-
-  // The canvas tells us which frames it is showing as stills, so code changes refresh those first.
-  route('POST', '/api/interest', ({ body }) => {
-    interest = new Set(Array.isArray(body.ids) ? body.ids : []);
-    return { ok: true };
-  });
-
-  route('GET', '/api/snap/:id', async ({ params }) => {
-    const f = store.frame(params.id);
-    const s = snaps.get(f.id);
-    const fresh = s?.buf && s.sig === sigOf(frameUrl(f), f) && s.rev === rev;
-    if (s?.buf) {
-      if (!fresh) refreshSnap(f); // stale-while-revalidate
-      return { __raw: s.buf, type: s.type ?? 'image/jpeg' };
-    }
-    await refreshSnap(f);
-    const now = snaps.get(f.id);
-    if (!now?.buf) throw new Error('Snapshot failed');
-    return { __raw: now.buf, type: now.type ?? 'image/jpeg' };
-  });
+  // What every feature gets. See ARCHITECTURE.md.
+  const ctx = {
+    root: path.resolve(root),
+    project,
+    uiOrigin,
+    store,
+    pool,
+    jobs,
+    stills,
+    runtime,
+    route,
+    frameUrl,
+    sigOf,
+    sendEvent,
+    snapshot,
+    startTarget,
+    checkTargets,
+    // A mutation: one undo step when a person did it on the canvas, plain commit otherwise.
+    edit: (req, label, fn) => store.transact(fn, { label, undoable: isHuman(req) }),
+    proxy: {
+      onRequest: (fn) => proxyHooks.request.push(fn),
+      onHtml: (fn) => proxyHooks.html.push(fn),
+    },
+  };
+  const disposers = [];
+  for (const f of features) {
+    const d = await f.server?.(ctx);
+    if (typeof d === 'function') disposers.push(d);
+  }
 
   // ---------- HTTP ----------
   const server = http.createServer(async (req, res) => {
@@ -341,7 +225,7 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
     try {
       if (url.pathname === '/events') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
-        res.write(`data: ${payload()}\n\n`);
+        res.write(`event: snapshot\ndata: ${JSON.stringify(snapshot())}\n\n`);
         clients.add(res);
         const ping = setInterval(() => res.write(': ping\n\n'), 20000);
         req.on('close', () => { clients.delete(res); clearInterval(ping); });
@@ -358,9 +242,10 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
           const m = url.pathname.match(r.re);
           if (!m) continue;
           const body = ['POST', 'PATCH', 'PUT'].includes(req.method) ? await readJson(req) : {};
-          const out = await r.fn({ params: m.groups ?? {}, body, url, req });
+          const out = await r.fn({ params: m.groups ?? {}, body, url, req, res });
+          if (res.headersSent) return;
           if (out?.__raw) {
-            res.writeHead(200, { 'content-type': out.type, 'cache-control': 'no-store' });
+            res.writeHead(200, { 'content-type': out.type, 'cache-control': out.cache ?? 'no-store' });
             return res.end(out.__raw);
           }
           res.writeHead(200, { 'content-type': 'application/json' });
@@ -374,6 +259,7 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
       const file = path.join(UI_DIR, path.normalize(rel).replace(/^(\.\.[/\\])+/, ''));
       return sendFile(res, file, { 'cache-control': 'no-store' });
     } catch (err) {
+      if (res.headersSent) return res.end();
       res.writeHead(400, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ error: err.message }));
     }
@@ -390,14 +276,21 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
     runtime,
     async close() {
       clearInterval(health);
+      codeWatch?.close();
+      for (const d of disposers) await d();
       jobs.stopAll();
       for (const res of clients) res.end();
       for (const t of runtime.values()) { t.server.close(); t.proxy.close(); }
       server.close();
+      store.close();
       await pool.close();
     },
   };
 }
+
+// The canvas marks its own requests; agents (MCP) and scripts don't, so their edits
+// don't land in your undo history.
+export const isHuman = (req) => req?.headers?.['x-loupe-actor'] === 'human';
 
 // Free means nothing answers on either loopback family (another server may hold only one).
 async function isFree(port) {
@@ -436,34 +329,6 @@ function readJson(req) {
       try { resolve(text ? JSON.parse(text) : {}); } catch { reject(new Error('Invalid JSON')); }
     });
   });
-}
-
-// A ref arrives as a URL (Mobbin, 21st, anything), a local file path, or a data URL.
-// It is always copied into .loupe/refs so the board never depends on someone else's CDN.
-async function saveRef(dir, r) {
-  const base = id('ref');
-  if (r.dataUrl) {
-    const m = r.dataUrl.match(/^data:([^;]+);base64,(.*)$/);
-    if (!m) throw new Error('Bad data URL');
-    const file = base + (EXT_FOR[m[1]] ?? '.png');
-    fs.writeFileSync(path.join(dir, file), Buffer.from(m[2], 'base64'));
-    return file;
-  }
-  if (r.path) {
-    const file = base + (path.extname(r.path) || '.png');
-    fs.copyFileSync(path.resolve(r.path), path.join(dir, file));
-    return file;
-  }
-  if (r.url) {
-    const resp = await fetch(r.url, { signal: AbortSignal.timeout(20000) });
-    if (!resp.ok) throw new Error(`Could not fetch ${r.url}: ${resp.status}`);
-    const type = (resp.headers.get('content-type') ?? '').split(';')[0];
-    const ext = EXT_FOR[type] ?? (path.extname(new URL(r.url).pathname) || '.png');
-    const file = base + ext;
-    fs.writeFileSync(path.join(dir, file), Buffer.from(await resp.arrayBuffer()));
-    return file;
-  }
-  throw new Error('A ref needs url, path or dataUrl');
 }
 
 function downPage(name, url, err) {

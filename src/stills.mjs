@@ -1,0 +1,85 @@
+// Canvas stills: what a frame shows when it isn't running live. Each is a JPEG of the
+// frame's exact state from a warm headless page, plus ~320px and ~960px wide copies
+// (downscaled in that same browser, so no image library). The canvas asks for the size
+// that matches the frame's width on screen.
+export const STILL_WIDTHS = [320, 960];
+
+export class Stills {
+  constructor({ store, pool, frameUrl, sigOf, sendEvent }) {
+    Object.assign(this, { store, pool, frameUrl, sigOf, sendEvent });
+    this.snaps = new Map(); // frameId -> { sig, rev, full, type, sizes: {320, 960}, v, pending }
+    this.rev = 0;
+    this.interest = new Set();
+  }
+
+  #frame(id) { return this.store.board.frames.find((x) => x.id === id); }
+
+  refresh(f) {
+    const s = this.snaps.get(f.id) ?? { v: 0, sizes: {} };
+    this.snaps.set(f.id, s);
+    if (s.pending) return s.pending;
+    const startRev = this.rev;
+    s.pending = this.pool.run(async () => {
+      const cur = this.#frame(f.id);
+      if (!cur) return;
+      const url = this.frameUrl(cur);
+      const sig = this.sigOf(url, cur);
+      if (s.full && s.sig === sig && s.rev === this.rev) return;
+      const full = await this.pool.screenshot(cur.id, url, cur, { type: 'jpeg', quality: 72 });
+      const sizes = await this.#scale(full, 'image/jpeg');
+      Object.assign(s, { sig, rev: startRev, full, type: 'image/jpeg', sizes, v: s.v + 1 });
+      this.sendEvent('snap', { id: cur.id, v: s.v });
+    }).catch(() => {}).finally(() => { s.pending = null; });
+    return s.pending;
+  }
+
+  async #scale(buf, type) {
+    try {
+      const out = await this.pool.downscale(buf, STILL_WIDTHS, type);
+      return Object.fromEntries(STILL_WIDTHS.map((w, i) => [w, out[i]]).filter(([, b]) => b));
+    } catch { return {}; }
+  }
+
+  // A state we already have pixels for (an agent just captured it).
+  seed(frame, png) {
+    const s = { sig: this.sigOf(this.frameUrl(frame), frame), rev: this.rev, full: png, type: 'image/png', sizes: {}, v: 1 };
+    this.snaps.set(frame.id, s);
+    this.#scale(png, 'image/png').then((sizes) => { s.sizes = sizes; s.v += 1; this.sendEvent('snap', { id: frame.id, v: s.v }); });
+  }
+
+  forget(id) { this.snaps.delete(id); }
+
+  // Code changed: stills the canvas is showing get refreshed first.
+  codeChanged() {
+    this.rev += 1;
+    for (const id of this.interest) {
+      const f = this.#frame(id);
+      if (f && this.snaps.get(id)?.full) this.refresh(f);
+    }
+  }
+
+  versions() { return Object.fromEntries([...this.snaps].filter(([, v]) => v.v).map(([k, v]) => [k, v.v])); }
+
+  #pick(s, w) {
+    const want = Number(w);
+    if (want && s.sizes) {
+      const fit = STILL_WIDTHS.find((x) => x >= want && s.sizes[x]);
+      if (fit) return { buf: s.sizes[fit], type: 'image/jpeg' };
+    }
+    return { buf: s.full, type: s.type ?? 'image/jpeg' };
+  }
+
+  async get(id, w) {
+    const f = this.store.frame(id);
+    const s = this.snaps.get(f.id);
+    if (s?.full) {
+      const fresh = s.sig === this.sigOf(this.frameUrl(f), f) && s.rev === this.rev;
+      if (!fresh) this.refresh(f); // stale-while-revalidate
+      return this.#pick(s, w);
+    }
+    await this.refresh(f);
+    const now = this.snaps.get(f.id);
+    if (!now?.full) throw new Error('Snapshot failed');
+    return this.#pick(now, w);
+  }
+}

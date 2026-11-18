@@ -7,7 +7,7 @@ import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { OUTLINE, CHECK } from './probes.mjs';
 
-function findChromium() {
+export function findChromium() {
   const cache = path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright');
   const out = [];
   try {
@@ -105,6 +105,33 @@ export class PagePool {
     return next;
   }
 
+  // Downscale an image in the browser we already run: no native image dependency.
+  // Returns one buffer per width (null where the image is already that small).
+  async downscale(buf, widths, type = 'image/jpeg', quality = 0.74) {
+    this.util ??= (async () => {
+      const b = await this.#browser();
+      const ctx = await b.newContext({ viewport: { width: 64, height: 64 } });
+      return ctx.newPage();
+    })();
+    const page = await this.util;
+    const out = await page.evaluate(async ({ src, widths, quality }) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      return widths.map((w) => {
+        if (w >= img.naturalWidth) return null;
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = Math.round((img.naturalHeight * w) / img.naturalWidth);
+        const g = c.getContext('2d');
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(img, 0, 0, c.width, c.height);
+        return c.toDataURL('image/jpeg', quality).split(',')[1];
+      });
+    }, { src: `data:${type};base64,${buf.toString('base64')}`, widths, quality });
+    return out.map((b) => (b ? Buffer.from(b, 'base64') : null));
+  }
+
   async screenshot(frameId, url, frame, { fullPage = false, type = 'png', quality } = {}) {
     const e = await this.page(frameId, url, frame);
     return e.page.screenshot({ fullPage, type, ...(type === 'jpeg' ? { quality: quality ?? 72 } : {}) });
@@ -150,6 +177,8 @@ export class PagePool {
   async close() {
     for (const e of this.entries.values()) await e.ctx.close().catch(() => {});
     this.entries.clear();
+    if (this.util) (await this.util.catch(() => null))?.context().close().catch(() => {});
+    this.util = null;
     if (this.browser) (await this.browser.catch(() => null))?.close();
     this.browser = null;
   }

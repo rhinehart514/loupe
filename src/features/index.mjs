@@ -1,0 +1,17 @@
+// Feature registry. A feature is one module; add it here with one line.
+// Each may export: name, kinds (board collections), server(ctx), mcp(ctx). See ARCHITECTURE.md.
+import board from './board.mjs';
+import refs from './refs.mjs';
+import senses from './senses.mjs';
+import stills from './stills.mjs';
+import jobs from './jobs.mjs';
+import undo from './undo.mjs';
+
+export default [
+  board,
+  refs,
+  senses,
+  stills,
+  jobs,
+  undo,
+];
