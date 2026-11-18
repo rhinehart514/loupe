@@ -1,0 +1,22 @@
+{
+  "name": "loupe",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A design canvas whose frames are your running product.",
+  "bin": {
+    "loupe": "bin/loupe.mjs",
+    "loupe-mcp": "bin/loupe-mcp.mjs"
+  },
+  "scripts": {
+    "dev": "node bin/loupe.mjs --target http://localhost:5199 --root demo",
+    "demo": "node demo/server.mjs",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "http-proxy": "^1.18.1",
+    "playwright-core": "^1.65.1",
+    "zod": "^4.6.7"
+  }
+}

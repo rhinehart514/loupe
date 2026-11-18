@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Loupe</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='13' cy='13' r='8' fill='none' stroke='%23111' stroke-width='3'/%3E%3Cpath d='M19 19l8 8' stroke='%23111' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="left" class="panel">
+      <header class="panel-head">
+        <div class="doc">
+          <svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" rx="4" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="3.25" stroke="var(--panel)" stroke-width="1.6"/></svg>
+          <span id="project">Loupe</span>
+        </div>
+      </header>
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="layers" aria-selected="true">Layers</button>
+        <button role="tab" data-tab="comments" aria-selected="false">Comments <span id="comment-count" class="count"></span></button>
+      </nav>
+      <div id="layers" class="scroll" role="tabpanel"></div>
+      <div id="comments" class="scroll" role="tabpanel" hidden></div>
+      <footer id="targets"></footer>
+    </aside>
+
+    <main id="canvas" tabindex="-1">
+      <div id="world">
+        <svg id="edges" aria-hidden="true"></svg>
+      </div>
+      <div id="overlay"></div>
+      <div id="empty" hidden>
+        <p class="empty-title">Nothing on the canvas yet</p>
+        <p>Press <kbd>F</kbd> to add a frame of your running app, or ask an agent to lay out a flow.</p>
+      </div>
+      <div id="toolbar" role="toolbar" aria-label="Tools"></div>
+      <div id="toasts" aria-live="polite"></div>
+    </main>
+
+    <aside id="right" class="panel">
+      <div id="inspector" class="scroll"></div>
+    </aside>
+  </div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
