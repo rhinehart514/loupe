@@ -110,6 +110,7 @@ function applyView() {
   const { x, y, z } = state.view;
   world.style.transform = `translate(${x}px, ${y}px) scale(${z})`;
   world.style.setProperty('--z', z);
+  world.dataset.far = String(z < 0.3);
   let g = 24 * z;
   while (g < 12) g *= 2;
   while (g > 48) g /= 2;
@@ -237,7 +238,7 @@ function reloadFrame(id) {
 function renderFrame(f) {
   let rec = els.get(f.id);
   if (!rec) {
-    const iframe = h('iframe', { name: f.id, loading: 'lazy', title: f.name, sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads' });
+    const iframe = h('iframe', { name: f.id, loading: 'lazy', title: f.name });
     const label = h('div', { class: 'label' });
     const root = h('div', { 'data-id': f.id }, label, h('div', { class: 'body' }, iframe, h('div', { class: 'shield' })), h('div', { class: 'outline' }));
     world.append(root);
@@ -389,11 +390,41 @@ function renderPins() {
   }
 }
 
+// One label per lane (a row of references or variants), left of the row, always readable.
+function renderLanes(alive) {
+  const lanes = new Map();
+  for (const it of [...state.board.refs, ...state.board.frames]) {
+    if (!it.lane) continue;
+    if (!lanes.has(it.lane)) lanes.set(it.lane, []);
+    lanes.get(it.lane).push(it);
+  }
+  for (const [key, items] of lanes) {
+    const id = `lane:${key}`;
+    alive.add(id);
+    let rec = els.get(id);
+    if (!rec) {
+      rec = { kind: 'lane', root: h('div', { class: 'lane-label' }) };
+      world.append(rec.root);
+      els.set(id, rec);
+    }
+    const first = items.reduce((a, b) => (b.x < a.x ? b : a));
+    const row = key.split(':').slice(2).join(':');
+    const source = items.find((i) => i.source)?.source;
+    rec.root.style.left = `${first.x}px`;
+    rec.root.style.top = `${first.y}px`;
+    fill(rec.root,
+      source && source !== row ? h('span', { class: 'src' }, source) : null,
+      h('b', {}, row || (items.every((i) => 'path' in i) ? 'Variants' : 'References')),
+      h('span', {}, `${items.length}`));
+  }
+}
+
 function renderWorld() {
   const alive = new Set();
   for (const f of state.board.frames) { renderFrame(f); alive.add(f.id); }
   for (const r of state.board.refs) { renderRef(r); alive.add(r.id); }
   for (const e of state.board.edges) alive.add(e.id);
+  renderLanes(alive);
   for (const [id, rec] of els) if (!alive.has(id)) { rec.root.remove(); els.delete(id); }
   renderEdges();
   renderPins();

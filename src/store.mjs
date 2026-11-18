@@ -14,7 +14,7 @@ export const VIEWPORTS = {
 
 const GAP_X = 160;
 const GAP_Y = 240;
-const LANE_GAP = 120;
+const LANE_GAP = 200;
 
 export function nameFromPath(p = '/') {
   const clean = p.split(/[?#]/)[0].replace(/^\/|\/$/g, '');

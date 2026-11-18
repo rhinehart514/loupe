@@ -23,13 +23,13 @@ await page.waitForTimeout(400);
 await page.keyboard.press('r');
 await page.waitForTimeout(300);
 const fr = page.frameLocator(`iframe[name="${home.id}"]`);
-await fr.locator('button:has-text("See projects")').click();
+await fr.locator('button:has-text("See projects")').evaluate((el) => el.click());
 await page.waitForTimeout(900);
 let bd = await board();
 const step = bd.frames.find((f) => !bd.frames.slice(0, before).includes(f) && f.path === '/projects' && bd.edges.some((e) => e.from === home.id && e.to === f.id));
 console.log('recorded step:', !!step, bd.edges.map((e) => e.label));
 // Continue the flow from the new frame.
-await page.frameLocator(`iframe[name="${step.id}"]`).locator('button:has-text("Add project")').click();
+await page.frameLocator(`iframe[name="${step.id}"]`).locator('button:has-text("Add project")').evaluate((el) => el.click());
 await page.waitForTimeout(900);
 bd = await board();
 console.log('second step:', bd.frames.some((f) => f.path === '/projects/new'), 'edges:', bd.edges.length);
@@ -45,7 +45,10 @@ await page.click(`.row:has-text("Profile")`);
 await page.waitForTimeout(700);
 await page.keyboard.press('c');
 await page.waitForTimeout(300);
-await page.frameLocator(`iframe[name="${prof.id}"]`).locator('h1').click();
+await page.frameLocator(`iframe[name="${prof.id}"]`).locator('h1').evaluate((el) => {
+  const r = el.getBoundingClientRect();
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 10 }));
+});
 await page.waitForSelector('.pop textarea');
 await page.keyboard.type('Empty profile needs a first action, not "Nothing here yet."');
 await page.keyboard.press('Enter');

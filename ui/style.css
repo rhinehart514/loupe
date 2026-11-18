@@ -276,6 +276,15 @@ code.install { font: 10.5px/15px var(--mono); color: var(--muted); background: v
 .ref.hover .outline { box-shadow: 0 0 0 calc(1.5px / var(--z)) var(--accent); }
 .ref .label .src { padding: 0 5px; border-radius: 4px; background: var(--active); color: var(--muted); font-size: 10px; line-height: 15px; }
 
+.lane-label {
+  position: absolute; transform-origin: 100% 0; transform: translateX(-100%) scale(calc(1 / var(--z)));
+  margin-left: calc(-16px / var(--z)); display: flex; align-items: center; gap: 6px; white-space: nowrap;
+  font-size: 11px; line-height: 15px; color: var(--muted); pointer-events: none;
+}
+.lane-label b { color: var(--text); font-weight: 600; }
+.lane-label .src { padding: 0 5px; border-radius: 4px; background: var(--active); font-size: 10px; }
+#world[data-far="true"] .ref .label { display: none; }
+
 .edge-label {
   position: absolute; transform: translate(-50%, -50%) scale(calc(1 / var(--z)));
   background: var(--panel); color: var(--muted); border: 1px solid var(--border-strong);

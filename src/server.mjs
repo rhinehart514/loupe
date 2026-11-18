@@ -53,11 +53,21 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
     }
     let tport = nextPort++;
     while (!(await isFree(tport))) tport = nextPort++;
-    const proxyUrl = `http://localhost:${tport}`;
+    // A different site from the canvas (localhost) so Chromium gives frames their own
+    // processes: heavy app frames can't block panning and zooming.
+    const proxyUrl = `http://${process.env.LOUPE_PROXY_HOST ?? '127.0.0.1'}:${tport}`;
     const proxy = httpProxy.createProxyServer({ target: url, ws: true, changeOrigin: true, selfHandleResponse: true, xfwd: false });
     const entry = { url, port: tport, proxyUrl, up: null, proxy };
 
-    proxy.on('proxyReq', (preq) => preq.setHeader('accept-encoding', 'identity'));
+    const targetOrigin = new URL(url).origin;
+    proxy.on('proxyReq', (preq) => {
+      preq.setHeader('accept-encoding', 'identity');
+      // Dev servers (Next, Vite) check Origin on dev resources; present as the app itself.
+      if (preq.getHeader('origin')) preq.setHeader('origin', targetOrigin);
+      const ref = preq.getHeader('referer');
+      if (ref) preq.setHeader('referer', String(ref).replace(proxyUrl, targetOrigin));
+    });
+    proxy.on('proxyReqWs', (preq) => { if (preq.getHeader('origin')) preq.setHeader('origin', targetOrigin); });
     proxy.on('proxyRes', (pres, req, res) => {
       const headers = { ...pres.headers };
       delete headers['x-frame-options'];
