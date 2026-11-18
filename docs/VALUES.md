@@ -1,55 +1,68 @@
-# Loupe values
+# Loupe: what it guarantees
 
-**Root:** help a maker give real people a better experience, and become a better maker each time they do.
+Loupe is infrastructure: a runtime for product experience. Humans, agents and CI all read and change a product's experience through it.
 
-Each value leads with *how* Loupe delivers it. A feature that delivers none of these doesn't ship. A feature that breaks one gets cut, however impressive it is.
+It is made of six primitives, and nine guarantees hold across all of them. Everything else (the canvas, flows, taste analysis, lenses, references, night runs) is an application built on these. An application gets the guarantees for free and may never break one.
 
-## Deeper values (what Loupe is for)
+**Root:** help a maker give real people a better experience, and become a better maker each time they do. The guarantees exist so that every tool built on Loupe serves that, by construction.
 
-### 1. The person on the other side is the point
-**How:** every frame records who is in it and what they're trying to do ("first visit, on a phone, looking for weekend work"), not just a route. Situations are generated around people: data, account, device, time. Personas walk flows, and real usage (PostHog) shows on the edges.
+## Primitives
 
-### 2. Truth over flattery
-**How:** frames are the running product with real or recorded data. Empty, error and slow states are rendered alongside the happy path. `check` runs on everything, and its findings can't be hidden. Measurements are shown raw, never blended into a single score that flatters.
-
-### 3. Specific over average
-**How:** before an agent can generate, the environment loads your decision record, your system and the real content. Every candidate's composition is compared with a generic baseline (common patterns, typical AI output) and flagged when it's too close. References are transplanted as structure into your system and content, never copied as pixels. Layouts are proposed from the shape of the real data.
-
-### 4. Your judgment stays yours, and grows
-**How:** agents return options, each with an explanation, and nothing reaches main without your accept. When you react, Loupe names what drove it (proportion, density, hierarchy, attention) by comparing against your past decisions. Principles are proposed to you with examples and become active only when you confirm them.
-
-### 5. Understanding over output
-**How:** every decision is stored with the frame, its measurements, the alternatives and your reason. Every accepted change keeps its before/after and the evidence it was right. The record is searchable by screen, component, principle and product.
-
-### 6. Shared reality between you and your agents
-**How:** one render engine serves both you and agents, so you see the same pixels in the same world. An agent's "done" must attach proof: the frame, a screenshot, `check` results, a diff. Claims without proof aren't accepted.
-
-### 7. Intent survives
-**How:** what a state is for, why a decision was made, and which principle it serves live as plain files in the repo, next to the code. They load into every agent's context automatically and travel with git across sessions, agents and products.
-
-### 8. Calm
-**How:** an attention budget. Each session surfaces only the few things that most need you, ranked. Agent activity stays collapsed into status unless it needs a decision, and questions are batched. No feeds, streaks or scores to chase.
-
-### 9. Courage through safety
-**How:** every experiment runs in an isolated world (its own data, account and time) and an isolated code copy (a worktree). Accepting and discarding are each one action. Undo covers everything. Nothing touches main until you accept.
-
-### 10. Ownership
-**How:** the board, the decision record, principles, drafts and the system are plain JSON and Markdown in your repo. Any agent or model works through MCP and the SDK. Everything is exportable, and there's no Loupe account.
-
-## Operating values (how Loupe behaves)
-
-| Value | How |
+| Primitive | What it is |
 |---|---|
-| The running product is the only source of truth | Frames are real code; exploration starts as code drafts and promotes into the product; never a second design file or library |
-| The unit is a situation, not a screen | Any situation (data, account, device, theme, locale, time) can be produced on demand; a screen isn't done until its situations have been seen |
-| Human attention is the scarcest resource | Measured as minutes of your attention per good decision; agents explore wide, the environment filters, you see a few genuinely different, strong options |
-| Judgment is explicit and compounds | Every accept, reject and comment is stored with its reason and measurements; principles are written down with examples; contradictions are surfaced for you to settle |
-| Machines judge what's measurable | Contrast, clipping, alignment, spacing rhythm, system adherence and composition rules are verified before anything reaches you |
-| Structure before surface | Composition is measured, written down and explored with real content before styling |
-| Agents can do everything you can, programmatically | Every capability is available through the SDK and MCP and can be combined in code; agents can register new instruments |
-| Trying anything is safe | Isolated worlds and worktrees; one-action accept and discard |
-| Open and yours | Plain files, any agent, any model, any framework |
-| Speed is part of quality | Budgets: warm agent read < 10 ms; canvas 60 fps at any board size; new situation rendered < 2 s; variant live < 1 min |
+| **World** | A declared situation: data (real, recorded or mutated), account, device, theme, locale, time, network |
+| **State** | The running product at a code revision, in a world, after some steps. The unit everything else refers to |
+| **Probe** | A function that reads a state and returns structured facts (outline, defects, composition, tokens, timing) |
+| **Action** | A function that changes a state (steps in the app) or the code (an edit) |
+| **Variant** | An isolated copy of the code (a worktree) with its own running app, which can be compared, accepted or discarded |
+| **Ledger** | An append-only record of what happened: observations, changes, decisions and their reasons |
+
+## Guarantees
+
+### 1. Fidelity
+Every observation is of the real running product, never a depiction. There is no second model of the UI that can drift from the code.
+
+### 2. Reproducibility
+A state is fully determined by (code revision, world, steps). The same inputs give the same render, so anything seen once can be seen again: by you, by an agent, by CI, next week.
+
+### 3. Addressability
+Every state, element, component, variant and decision has a stable address that a human, an agent, a commit message or another tool can reference and resolve. "This button in the empty state on a phone" is a link, not a description.
+
+### 4. Isolation
+Worlds and variants are sandboxed: separate storage, network, account and code copy. Nothing reaches the main codebase or real data except through an explicit accept. Exploring is free of side effects.
+
+### 5. Provenance
+Every artifact and change records where it came from: who or what made it, from which state, with which inputs, and what evidence supported it. Nothing in the system is unexplained.
+
+### 6. Parity
+There is one interface, the SDK and API. The canvas is just one client of it, alongside agents (MCP and code), CI and scripts. Anything the canvas can do, a program can do. The canvas has no private powers.
+
+### 7. Composability
+The primitives are small and orthogonal and combine in code. Extensions (new probes, actions, world dimensions, applications) register through the same mechanism the core uses. The system grows by addition, not by special cases.
+
+### 8. Bounded cost
+Every operation has a latency budget, and cost stays flat as the product and the board grow. A guarantee nobody can afford to use isn't a guarantee.
+- warm probe < 10 ms
+- new state < 2 s
+- variant live < 1 min
+- canvas 60 fps at any size
+
+### 9. Openness
+All data lives in plain, documented formats in the user's repo and travels with git. It works with any agent, model or framework. There's no account, and nothing is locked in.
+
+## How applications follow
+
+| Application | Built from |
+|---|---|
+| Every-situation views (the state matrix) | World × State, made possible by reproducibility and isolation |
+| Agents verifying their own work | Probes on states, with results recorded in the ledger (fidelity, provenance) |
+| Taste analysis ("why do I react this way") | Ledger decisions joined with probe facts at their addresses |
+| Specific over average | Probes compare against a generic baseline; the ledger and the system are loaded into agent context |
+| Safe exploration, diverge ×N | Variants (isolation), compared with probes, accepted through the ledger |
+| Reference transplant | A probe extracts structure from a reference; actions rebuild it in a variant |
+| CI and the slop firewall | The same API run against a commit's states (parity) |
+| The canvas itself | A client of the API, with no private powers |
 
 ## Using this
-Every brief for an agent building Loupe names the values the work serves and the budgets it must meet. Every review checks the work against this page.
+- Every change to Loupe states which primitive it touches and shows that the guarantees still hold. Applications are reviewed for which guarantees they rely on.
+- If a feature needs to break a guarantee, the feature changes, not the guarantee.
