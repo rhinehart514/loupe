@@ -120,16 +120,36 @@
     }
     if (mode === 'record') {
       const el = e.target instanceof Element ? e.target : null;
-      if (!el) return;
-      send({ type: 'action', label: labelFor(el), path: here(), ...describe(el) });
+      if (!el || el.matches('input,textarea,select')) return;
+      const target = el.closest('a,button,[role="button"],[role="link"],[role="tab"],[role="menuitem"],summary,label') || el;
+      const label = labelFor(el);
+      send({ type: 'action', label, path: here(), step: { do: 'click', selector: selectorFor(target), label }, ...describe(target) });
     }
+  }, true);
+
+  // Typing while recording becomes a type step (debounced per field).
+  const typeTimers = new Map();
+  addEventListener('input', (e) => {
+    if (mode !== 'record') return;
+    const el = e.target;
+    if (!(el instanceof Element) || !el.matches('input,textarea,[contenteditable]')) return;
+    clearTimeout(typeTimers.get(el));
+    typeTimers.set(el, setTimeout(() => {
+      const name = el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.name || 'field';
+      send({ type: 'action', label: `Type in ${name}`, path: here(), step: { do: 'type', selector: selectorFor(el), text: el.value ?? el.textContent, label: `Type in ${name}` } });
+    }, 400));
   }, true);
 
   // ---------- keys and pinch forwarded to the canvas ----------
   addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      send({ type: 'key', key: 's', mod: true });
+      return;
+    }
     const t = e.target;
     const typing = t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName));
-    const shortcut = /^[vhcrif]$/i.test(e.key) || (e.shiftKey && /^(Digit1|Digit2)$/.test(e.code));
+    const shortcut = /^[vhcrifp]$/i.test(e.key) || (e.shiftKey && /^(Digit1|Digit2)$/.test(e.code));
     if (e.key === 'Escape' || (!typing && !e.metaKey && !e.ctrlKey && shortcut)) {
       if (e.key !== 'Escape') e.preventDefault();
       send({ type: 'key', key: e.key, shiftKey: e.shiftKey });
@@ -140,6 +160,88 @@
     e.preventDefault();
     send({ type: 'wheel', deltaX: e.deltaX, deltaY: e.deltaY, ctrlKey: true, x: e.clientX, y: e.clientY });
   }, { passive: false, capture: true });
+
+  // ---------- running steps in the page (replay a state, play a flow) ----------
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function query(sel) {
+    if (!sel) return null;
+    const m = sel.match(/^text=(.+)$/);
+    if (m) {
+      const want = m[1].replace(/^["']|["']$/g, '').trim().toLowerCase();
+      const cands = [...document.querySelectorAll('a,button,[role],label,summary,h1,h2,h3,li,span,div,p')];
+      return cands.find((c) => clean(c.innerText).toLowerCase() === want) || cands.find((c) => clean(c.innerText).toLowerCase().includes(want)) || null;
+    }
+    try { return document.querySelector(sel); } catch { return null; }
+  }
+  async function waitFor(sel, ms = 4000) {
+    const t0 = Date.now();
+    for (;;) {
+      const el = query(sel);
+      if (el && el.getBoundingClientRect().width > 0) return el;
+      if (Date.now() - t0 > ms) return null;
+      await sleep(80);
+    }
+  }
+  function setValue(el, text) {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+    el.focus();
+    if (el.isContentEditable) el.textContent = text; else if (setter) setter.call(el, text); else el.value = text;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  let cursor;
+  let cursorAt = { x: innerWidth / 2, y: innerHeight * 0.6 };
+  function ensureCursor() {
+    if (cursor) return;
+    cursor = document.createElement('div');
+    cursor.innerHTML = '<svg width="22" height="22" viewBox="0 0 22 22"><path d="M4 2.5 17.5 9l-6 1.8-2.2 6z" fill="#111" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+    cursor.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;transition:transform 520ms cubic-bezier(.3,.7,.2,1);filter:drop-shadow(0 2px 4px rgba(0,0,0,.25))';
+    document.documentElement.append(cursor);
+    cursor.style.transform = `translate(${cursorAt.x}px,${cursorAt.y}px)`;
+  }
+  async function moveTo(el) {
+    ensureCursor();
+    el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    await sleep(60);
+    const r = el.getBoundingClientRect();
+    cursorAt = { x: r.left + Math.min(r.width / 2, 40), y: r.top + r.height / 2 };
+    cursor.style.transform = `translate(${cursorAt.x}px,${cursorAt.y}px)`;
+    await sleep(560);
+    const ring = document.createElement('div');
+    ring.style.cssText = `position:fixed;left:${cursorAt.x - 14}px;top:${cursorAt.y - 14}px;width:28px;height:28px;border-radius:50%;border:2px solid #2f6bff;z-index:2147483646;pointer-events:none;transition:all 380ms ease-out;opacity:.9`;
+    document.documentElement.append(ring);
+    requestAnimationFrame(() => { ring.style.transform = 'scale(1.8)'; ring.style.opacity = '0'; });
+    setTimeout(() => ring.remove(), 420);
+  }
+
+  async function runSteps(steps, { visible = false } = {}) {
+    for (const s of steps) {
+      const el = s.selector ? await waitFor(s.selector) : null;
+      if (s.selector && !el) return { ok: false, error: `Not found: ${s.selector}` };
+      if (visible && el) await moveTo(el);
+      switch (s.do) {
+        case 'click': el.click(); break;
+        case 'hover': ['pointerover', 'mouseover', 'mouseenter'].forEach((t) => el.dispatchEvent(new MouseEvent(t, { bubbles: t !== 'mouseenter' }))); break;
+        case 'type':
+          if (visible) { for (let i = 1; i <= (s.text ?? '').length; i += 1) { setValue(el, s.text.slice(0, i)); await sleep(28); } } else setValue(el, s.text ?? '');
+          break;
+        case 'press': {
+          const t = el || document.activeElement || document.body;
+          for (const type of ['keydown', 'keyup']) t.dispatchEvent(new KeyboardEvent(type, { key: s.key, bubbles: true }));
+          if (s.key === 'Enter' && t.form) t.form.requestSubmit?.();
+          break;
+        }
+        case 'scroll': if (el) el.scrollIntoView({ block: 'center' }); else scrollTo({ top: s.y ?? 0, behavior: visible ? 'smooth' : 'instant' }); break;
+        case 'wait': await sleep(Math.min(s.ms ?? 300, 5000)); break;
+        case 'goto': location.assign(s.path); return { ok: true, navigating: true };
+        default:
+      }
+      await sleep(visible ? 380 : 120);
+    }
+    return { ok: true };
+  }
 
   // ---------- commands from the canvas ----------
   addEventListener('message', (e) => {
@@ -152,6 +254,8 @@
     } else if (m.type === 'hello?') {
       lastPath = null;
       reportLocation();
+    } else if (m.type === 'replay' || m.type === 'perform') {
+      runSteps(m.steps ?? [], { visible: m.type === 'perform' }).then((r) => send({ type: m.type === 'replay' ? 'replayed' : 'performed', token: m.token, ...r }));
     }
   });
 

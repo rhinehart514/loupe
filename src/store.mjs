@@ -202,16 +202,18 @@ export class Store extends EventEmitter {
       height,
       ...pos,
       ...(input.note ? { note: input.note } : {}),
+      ...(input.steps?.length ? { steps: input.steps } : {}),
     };
     this.board.frames.push(frame);
     if (frame.lane) this.reflow(this.#anchorOf(frame));
-    if (input.after) this.link(input.after, frame.id, input.via ?? '');
+    if (input.after) this.link(input.after, frame.id, input.via ?? '', input.action);
     return frame;
   }
 
-  link(from, to, label = '') {
+  // An edge's `action` is the step that moves from one state to the next, so a flow can be played.
+  link(from, to, label = '', action = null) {
     this.frame(from); this.frame(to);
-    const edge = { id: id('ed'), from, to, label };
+    const edge = { id: id('ed'), from, to, label, ...(action ? { action } : {}) };
     this.board.edges.push(edge);
     return edge;
   }

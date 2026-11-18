@@ -33,11 +33,42 @@ await page.frameLocator(`iframe[name="${step.id}"]`).locator('button:has-text("A
 await page.waitForTimeout(900);
 bd = await board();
 console.log('second step:', bd.frames.some((f) => f.path === '/projects/new'), 'edges:', bd.edges.length);
+
+// A state with no URL: type into the form, capture it with S.
+const nw = bd.frames.find((f) => f.path === '/projects/new');
+await page.waitForTimeout(800);
+await page.frameLocator(`iframe[name="${nw.id}"]`).locator('input').evaluate((el) => {
+  el.focus();
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  set.call(el, 'Loupe');
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+});
+await page.waitForTimeout(700);
+await page.frameLocator(`iframe[name="${nw.id}"]`).locator('input').press('Meta+s');
+await page.waitForTimeout(1500);
+bd = await board();
+const cap = bd.frames.find((f) => f.steps?.length);
+console.log('captured state:', cap?.name, JSON.stringify(cap?.steps));
+const replayed = await page.frameLocator(`iframe[name="${cap.id}"]`).locator('input').inputValue().catch((e) => e.message.slice(0, 60));
+console.log('live frame replayed its steps → input value:', replayed);
+const capEdge = bd.edges.find((e) => e.to === cap.id);
+console.log('edge action:', JSON.stringify(capEdge?.action));
 await page.keyboard.press('Escape');
 await page.waitForTimeout(300);
 await page.keyboard.press('Shift+1');
 await page.waitForTimeout(500);
 await page.screenshot({ path: `${out}/02-recorded.png` });
+
+// Play the flow.
+await page.click(`.row:has-text("Home")`);
+await page.waitForTimeout(500);
+await page.keyboard.press('p');
+const t0 = Date.now();
+await page.waitForFunction(() => document.querySelector('.pcap')?.textContent.startsWith('Done'), null, { timeout: 60000 });
+console.log('played flow in', Date.now() - t0, 'ms:', await page.locator('.pcap').textContent());
+await page.screenshot({ path: `${out}/04-played.png` });
+await page.keyboard.press('Escape');
+await page.waitForTimeout(300);
 
 // Comment on the Profile heading.
 const prof = bd.frames.find((f) => f.path === '/profile');

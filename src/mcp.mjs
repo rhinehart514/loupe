@@ -35,6 +35,8 @@ const server = new McpServer({ name: 'loupe', version: '0.1.0' }, {
     'To design: change the real code; frames hot-reload. Use loupe_screenshot to see a frame exactly as it renders.',
     'Put references from Mobbin or 21st.dev next to the flow they inform with loupe_add_refs (near: a frame id).',
     'Read the human\'s notes with loupe_comments; each is pinned to a DOM selector on a path. Reply and resolve when fixed.',
+    'Perceive cheaply first: loupe_inspect gives a text outline (structure, boxes, type, color, token fingerprint) in a few hundred ms from a warm page; loupe_check lists measurable defects; use loupe_screenshot when you need to judge the look.',
+    'States that have no URL (open menus, modals, half-filled forms, errors) are frames too: reach them with loupe_act and capture them, so every UI state lives on the canvas and replays live.',
   ].join(' '),
 });
 
@@ -71,6 +73,18 @@ const frameShape = z.object({
   via: z.string().optional().describe('Label for the edge from `after`: the action, e.g. "Click Add project"'),
   near: z.string().optional().describe('Place in a lane under this frame id (variants)'),
   note: z.string().optional().describe('When this state happens / what it is for'),
+  steps: z.array(z.record(z.string(), z.any())).optional().describe('Replayed after load to reach a state with no URL; same format as loupe_act steps'),
+});
+
+const stepShape = z.object({
+  do: z.enum(['click', 'type', 'press', 'hover', 'scroll', 'wait', 'goto']),
+  selector: z.string().optional().describe('CSS selector (Playwright selectors like text=Save also work)'),
+  text: z.string().optional().describe('For type'),
+  key: z.string().optional().describe('For press, e.g. Enter, Escape'),
+  y: z.number().optional().describe('For scroll without selector'),
+  ms: z.number().optional().describe('For wait (max 5000)'),
+  path: z.string().optional().describe('For goto'),
+  label: z.string().optional().describe('Human words for this step, shown on the flow edge, e.g. "Open filters"'),
 });
 
 server.registerTool('loupe_add_frames', {
@@ -97,7 +111,7 @@ server.registerTool('loupe_remove', {
 server.registerTool('loupe_link', {
   title: 'Connect two frames',
   description: 'Draw a flow edge from one frame to another, labelled with the action that moves between them.',
-  inputSchema: { from: z.string(), to: z.string(), label: z.string().optional() },
+  inputSchema: { from: z.string(), to: z.string(), label: z.string().optional(), action: z.array(stepShape).optional().describe('Steps that move from `from` to `to`, so the flow can be played') },
 }, wrap(async (a) => text(await call('POST', '/api/edges', a))));
 
 server.registerTool('loupe_comments', {
@@ -175,6 +189,48 @@ server.registerTool('loupe_view_image', {
     }
   }
   return { content };
+}));
+
+server.registerTool('loupe_inspect', {
+  title: 'Inspect a frame',
+  description: 'Text outline of a frame as rendered: element tree with names, positions, sizes, font size/weight, colors, backgrounds, borders, radii, padding, flex/grid and gaps, headed by a token fingerprint (fonts, sizes, colors, radii, gaps in use). Fast (warm page). Pass a selector to zoom into one region.',
+  inputSchema: { id: z.string(), selector: z.string().optional(), maxNodes: z.number().int().optional() },
+}, wrap(async ({ id, selector, maxNodes }) => {
+  const q = new URLSearchParams({ ...(selector ? { selector } : {}), ...(maxNodes ? { max: String(maxNodes) } : {}) });
+  return text((await call('GET', `/api/inspect/${id}?${q}`)).outline);
+}));
+
+server.registerTool('loupe_check', {
+  title: 'Check a frame for defects',
+  description: 'Measurable defects in any style: low contrast (with ratio), clipped text, horizontal overflow, targets under 24px, buttons/links without names, unlabeled fields, images without alt, console errors. Each has a selector. Empty list means clean.',
+  inputSchema: { id: z.string() },
+}, wrap(async ({ id }) => {
+  const { issues } = await call('GET', `/api/check/${id}`);
+  return text(issues.length ? issues : 'No measurable defects.');
+}));
+
+server.registerTool('loupe_act', {
+  title: 'Act in a frame',
+  description: 'Run steps (click, type, press, hover, scroll, wait, goto) against the frame\'s live state in a headless page and get a screenshot of where you end up. With capture, that state becomes a new frame on the canvas (its path plus replayable steps), linked from this frame by an edge that replays the steps, so flows can be played back.',
+  inputSchema: {
+    id: z.string(),
+    steps: z.array(stepShape).min(1),
+    capture: z.union([z.boolean(), z.object({
+      name: z.string().optional().describe('e.g. "Filters — open"'),
+      group: z.string().optional(),
+      via: z.string().optional().describe('Edge label; defaults to the last step label'),
+      near: z.string().optional().describe('Put it in a lane under this frame instead of to the right'),
+      note: z.string().optional(),
+    })]).optional(),
+  },
+}, wrap(async ({ id, steps, capture }) => {
+  const r = await call('POST', `/api/act/${id}`, { steps, capture });
+  return {
+    content: [
+      { type: 'text', text: JSON.stringify({ path: r.path, navigated: r.navigated, log: r.log, errors: r.errors, captured: r.frame ? { id: r.frame.id, name: r.frame.name, path: r.frame.path, steps: r.frame.steps ?? [] } : null }, null, 2) },
+      { type: 'image', data: r.png, mimeType: 'image/png' },
+    ],
+  };
 }));
 
 server.registerTool('loupe_screenshot', {

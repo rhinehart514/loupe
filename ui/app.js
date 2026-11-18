@@ -43,6 +43,7 @@ const ICON = {
   camera: '<path d="M2 4.5h2.5l1-1.5h3l1 1.5H12v7H2z"/><circle cx="7" cy="7.8" r="2"/>',
   plus: '<path d="M7 2.5v9M2.5 7h9"/>',
   arrow: '<path d="M2 7h10M8.5 3.5 12 7l-3.5 3.5"/>',
+  play: '<path d="M4 2.5v9l7.5-4.5z" fill="currentColor" stroke="none"/>',
   spark: '<path d="M7 1.5v3M7 9.5v3M1.5 7h3M9.5 7h3M3.2 3.2l1.6 1.6M9.2 9.2l1.6 1.6M3.2 10.8l1.6-1.6M9.2 4.8l1.6-1.6"/>',
   mobbin: '<rect x="2" y="1.5" width="10" height="11" rx="2"/><path d="M4.5 4.5h5M4.5 7h5M4.5 9.5h3"/>',
   blocks: '<rect x="1.5" y="1.5" width="4.5" height="4.5" rx="1"/><rect x="8" y="1.5" width="4.5" height="4.5" rx="1"/><rect x="1.5" y="8" width="4.5" height="4.5" rx="1"/><rect x="8" y="8" width="4.5" height="4.5" rx="1"/>',
@@ -79,6 +80,7 @@ const state = {
   pop: null, // { el, wx, wy }
   dragging: null,
   loaded: false,
+  snaps: {},
 };
 
 const canvas = $('#canvas');
@@ -119,6 +121,7 @@ function applyView() {
   canvas.style.setProperty('--gy', `${y % g}px`);
   renderEdges();
   placePop();
+  scheduleLOD();
   const zl = $('.zoom');
   if (zl) zl.textContent = `${Math.round(z * 100)}%`;
   saveView();
@@ -181,12 +184,19 @@ const zoomToItem = (id) => {
 // ---------- SSE ----------
 function connect() {
   const es = new EventSource('/events');
+  es.addEventListener('snap', (e) => {
+    const { id, v } = JSON.parse(e.data);
+    state.snaps[id] = v;
+    const f = frameById(id);
+    if (f) renderFrame(f);
+  });
   es.onmessage = (e) => {
     const data = JSON.parse(e.data);
     const wasUp = Object.fromEntries(Object.entries(state.targets).map(([k, t]) => [k, t.up]));
     state.project = data.project;
     state.board = data.board;
     state.targets = data.targets;
+    state.snaps = { ...state.snaps, ...(data.snaps ?? {}) };
     if (state.sel && !kindOf(state.sel) && !state.board.comments.some((c) => c.id === state.sel)) state.sel = null;
     if (state.live && !frameById(state.live)) state.live = null;
     if (!state.loaded) {
@@ -205,9 +215,25 @@ function connect() {
 }
 
 // ---------- world rendering ----------
-function frameClasses(f) {
-  const live = state.tool === 'interact' || state.tool === 'comment' || state.live === f.id || state.rec?.frameId === f.id;
-  return ['frame', live && 'live', state.sel === f.id && 'sel', state.hover === f.id && 'hover', state.rec?.frameId === f.id && 'recording'].filter(Boolean).join(' ');
+// Level of detail: a frame runs live (an iframe of the real app) only when it's on screen,
+// big enough to read and within the live budget. Everything else is a cached still that
+// the server refreshes when code changes. Cost stays flat however big the board gets.
+const LIVE_MAX = 6;
+const LIVE_MIN_PX = 300;
+
+const hashKey = (f) => {
+  const str = JSON.stringify([f.target, f.path, f.width, f.height, f.steps ?? []]);
+  let x = 5381;
+  for (let i = 0; i < str.length; i += 1) x = ((x << 5) + x + str.charCodeAt(i)) | 0;
+  return (x >>> 0).toString(36);
+};
+const stillUrl = (f) => `/api/snap/${f.id}?v=${state.snaps[f.id] ?? 0}&k=${hashKey(f)}`;
+const isPinned = (id) => state.sel === id || state.live === id || state.rec?.frameId === id;
+
+function frameClasses(f, rec) {
+  const interactive = state.tool === 'interact' || state.tool === 'comment' || state.live === f.id || state.rec?.frameId === f.id;
+  const live = rec?.iframe && rec.ready && interactive;
+  return ['frame', live && 'live', rec?.ready && 'ready', rec?.iframe && !rec.ready && 'loading', state.sel === f.id && 'sel', state.hover === f.id && 'hover', state.rec?.frameId === f.id && 'recording'].filter(Boolean).join(' ');
 }
 
 function frameMode(id) {
@@ -216,36 +242,108 @@ function frameMode(id) {
   return 'idle';
 }
 
-function postMode(id) {
+function postTo(id, msg) {
   const rec = els.get(id);
   const f = frameById(id);
-  if (!rec?.iframe?.contentWindow || !f) return;
-  const t = state.targets[f.target];
-  if (!t) return;
-  rec.iframe.contentWindow.postMessage({ loupe: true, type: 'mode', mode: frameMode(id) }, t.proxy);
+  const t = f && state.targets[f.target];
+  if (!rec?.iframe?.contentWindow || !t) return;
+  rec.iframe.contentWindow.postMessage({ loupe: true, ...msg }, t.proxy);
 }
+const postMode = (id) => postTo(id, { type: 'mode', mode: frameMode(id) });
 const postModes = () => state.board.frames.forEach((f) => postMode(f.id));
+
+function markReady(id) {
+  const rec = els.get(id);
+  const f = frameById(id);
+  if (!rec || !f || rec.ready) return;
+  rec.ready = true;
+  clearTimeout(rec.readyTimer);
+  rec.root.className = frameClasses(f, rec);
+}
+
+function loadFrame(f, rec) {
+  rec.ready = false;
+  rec.replayed = false;
+  rec.src = srcFor(f);
+  rec.stepsKey = JSON.stringify(f.steps ?? []);
+  state.locations.delete(f.id);
+  rec.iframe.src = rec.src;
+  clearTimeout(rec.readyTimer);
+  rec.readyTimer = setTimeout(() => markReady(f.id), 8000); // no script (error page): show it anyway
+}
+
+function setLive(f, on) {
+  const rec = els.get(f.id);
+  if (!rec) return;
+  if (on && !rec.iframe) {
+    rec.iframe = h('iframe', { name: f.id, title: f.name });
+    rec.body.insertBefore(rec.iframe, rec.shield);
+    loadFrame(f, rec);
+  } else if (!on && rec.iframe) {
+    rec.iframe.remove();
+    rec.iframe = null;
+    rec.ready = false;
+    clearTimeout(rec.readyTimer);
+    state.locations.delete(f.id);
+  } else return;
+  rec.root.className = frameClasses(f, rec);
+}
 
 function reloadFrame(id) {
   const rec = els.get(id);
   const f = frameById(id);
-  if (!rec || !f) return;
-  state.locations.delete(id);
-  rec.src = srcFor(f);
-  rec.iframe.src = rec.src;
+  if (!rec?.iframe || !f) return;
+  loadFrame(f, rec);
+  rec.root.className = frameClasses(f, rec);
+}
+
+let lodTimer;
+let lastInterest = '';
+function scheduleLOD(ms = 120) {
+  clearTimeout(lodTimer);
+  lodTimer = setTimeout(updateLOD, ms);
+}
+function updateLOD() {
+  const z = state.view.z;
+  const W = canvas.clientWidth;
+  const H = canvas.clientHeight;
+  const minPx = state.tool === 'comment' || state.tool === 'interact' ? 200 : LIVE_MIN_PX;
+  const want = [];
+  const visible = [];
+  for (const f of state.board.frames) {
+    const a = toScreen(f.x, f.y);
+    const w = f.width * z;
+    const hh = f.height * z;
+    const vis = a.x < W + 80 && a.x + w > -80 && a.y < H + 80 && a.y + hh > -80;
+    if (vis) visible.push(f.id);
+    if (isPinned(f.id) || (vis && w >= minPx)) want.push({ f, d: isPinned(f.id) ? -1 : Math.hypot(a.x + w / 2 - W / 2, a.y + hh / 2 - H / 2) });
+  }
+  want.sort((p, q) => p.d - q.d);
+  const live = new Set(want.slice(0, LIVE_MAX).map((x) => x.f.id));
+  for (const f of state.board.frames) setLive(f, live.has(f.id));
+  const interest = visible.filter((id) => !live.has(id)).sort().join(',');
+  if (interest !== lastInterest) {
+    lastInterest = interest;
+    api('POST', '/api/interest', { ids: interest ? interest.split(',') : [] }).catch(() => {});
+  }
+  const n = live.size;
+  const el = $('#perf');
+  if (el) el.textContent = `${n} live · ${state.board.frames.length - n} still`;
 }
 
 function renderFrame(f) {
   let rec = els.get(f.id);
   if (!rec) {
-    const iframe = h('iframe', { name: f.id, loading: 'lazy', title: f.name });
+    const still = h('img', { class: 'still', alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' });
+    const shield = h('div', { class: 'shield' });
+    const body = h('div', { class: 'body' }, still, shield);
     const label = h('div', { class: 'label' });
-    const root = h('div', { 'data-id': f.id }, label, h('div', { class: 'body' }, iframe, h('div', { class: 'shield' })), h('div', { class: 'outline' }));
+    const root = h('div', { 'data-id': f.id }, label, body, h('div', { class: 'outline' }));
     world.append(root);
-    rec = { kind: 'frame', root, iframe, label, src: null };
+    rec = { kind: 'frame', root, body, still, shield, iframe: null, label, src: null, ready: false };
     els.set(f.id, rec);
   }
-  const { root, iframe, label } = rec;
+  const { root, label } = rec;
   if (state.dragging?.id !== f.id) {
     root.style.left = `${f.x}px`;
     root.style.top = `${f.y}px`;
@@ -253,9 +351,10 @@ function renderFrame(f) {
   root.style.width = `${f.width}px`;
   root.style.height = `${f.height}px`;
   root.style.setProperty('--w', f.width);
-  root.className = frameClasses(f);
-  const src = srcFor(f);
-  if (rec.src !== src) { rec.src = src; iframe.src = src; state.locations.delete(f.id); }
+  const su = stillUrl(f);
+  if (rec.stillUrl !== su) { rec.stillUrl = su; rec.still.src = su; }
+  if (rec.iframe && (rec.src !== srcFor(f) || rec.stepsKey !== JSON.stringify(f.steps ?? []))) loadFrame(f, rec);
+  root.className = frameClasses(f, rec);
 
   const loc = state.locations.get(f.id);
   const drift = loc && loc !== f.path && state.rec?.frameId !== f.id;
@@ -264,6 +363,7 @@ function renderFrame(f) {
     runningJobs().some((j) => j.frameId === f.id) ? h('span', { class: 'tag agent' }, 'Agent') : null,
     h('span', { class: 't' }, f.name),
     drift ? h('span', { class: 'moved' }, `→ ${loc}`) : h('span', { class: 'p' }, f.path),
+    f.steps?.length ? h('span', { class: 'tgt', title: f.steps.map((x) => x.label ?? x.do).join(' → ') }, `${f.steps.length} step${f.steps.length === 1 ? '' : 's'}`) : null,
     f.target !== 'main' ? h('span', { class: 'tgt' }, f.target) : null,
   );
 }
@@ -582,7 +682,7 @@ function renderInspector() {
       h('h3', {}, 'Shortcuts'),
       h('div', { class: 'keys' }, [
         ['Move', 'V'], ['Hand', 'H or Space'], ['Use frames live', 'I'], ['Comment', 'C'], ['Record a flow', 'R'], ['New frame', 'F'],
-        ['Variant of selection', '⌘D'], ['Zoom to fit', '⇧1'], ['Zoom to selection', '⇧2'], ['Live in one frame', 'Double-click'],
+        ['Capture state while recording', '⌘S'], ['Play flow', 'P'], ['Variant of selection', '⌘D'], ['Zoom to fit', '⇧1'], ['Zoom to selection', '⇧2'], ['Live in one frame', 'Double-click'],
       ].map(([k, v]) => h('div', {}, h('span', {}, k), h('kbd', {}, v))))),
     h('div', { class: 'section' },
       h('h3', {}, 'Agents'),
@@ -643,8 +743,11 @@ function frameInspector(f) {
       h('h3', {}, 'Flow', h('span', { class: 'aside' }, `${ins.length} in · ${outs.length} out`)),
       ins.length || outs.length ? h('div', { class: 'edgelist' }, ins.map((e) => edgeRow(e, 'in')), outs.map((e) => edgeRow(e, 'out'))) : h('p', { class: 'hint' }, 'Record from here: click through the live app and each new screen lands to the right, linked by what you clicked.'),
       h('div', { class: 'btns' },
-        h('button', { class: `btn ${recording ? 'primary' : 'rec'}`, style: recording ? 'background:var(--record)' : '', onclick: () => (recording ? stopRecording() : startRecording(f.id)) }, icon('record', 14, 22), recording ? 'Stop recording' : 'Record flow'),
-        h('button', { class: 'btn', onclick: () => addVariant(f.id) }, icon('plus'), 'Variant'))),
+        h('button', { class: `btn ${recording ? 'primary' : 'rec'}`, style: recording ? 'background:var(--record)' : '', onclick: () => (recording ? stopRecording() : startRecording(f.id)) }, icon('record', 14, 22), recording ? 'Stop' : 'Record flow'),
+        recording ? h('button', { class: 'btn', onclick: captureState, title: '⌘S' }, icon('camera'), 'Capture state') : null,
+        ins.length || outs.length ? h('button', { class: 'btn', onclick: () => playFlow(f.id), title: 'P' }, icon('play'), 'Play flow') : null,
+        h('button', { class: 'btn', onclick: () => addVariant(f.id) }, icon('plus'), 'Variant')),
+      f.steps?.length ? h('div', { class: 'steps' }, h('span', { class: 'hint' }, 'Reached by'), h('ol', {}, f.steps.map((st) => h('li', {}, st.label ?? `${st.do}${st.selector ? ` ${st.selector}` : ''}${st.text ? ` “${st.text}”` : ''}`)))) : null),
     h('div', { class: 'section' },
       h('h3', {}, 'References', h('span', { class: 'aside' }, 'agent')),
       h('div', { class: 'refbtns' },
@@ -733,7 +836,9 @@ function renderToolbar() {
     btn('frame', 'New frame', 'F', 'frame', false, () => addFrame()),
     h('span', { class: 'sep' }),
     h('button', { class: 'zoom', title: 'Zoom to fit (⇧1)', onclick: fitAll }, `${Math.round(state.view.z * 100)}%`),
+    h('span', { id: 'perf', class: 'perf', title: 'Frames running live vs shown as cached stills' }),
   );
+  updateLOD();
 }
 
 // ---------- render ----------
@@ -747,6 +852,7 @@ function render() {
   renderInspector();
   renderToolbar();
   canvas.dataset.tool = state.tool;
+  scheduleLOD(30);
   if (state.pop?.commentId) {
     if (!state.board.comments.some((c) => c.id === state.pop.commentId)) closePop();
     else openThread(state.pop.commentId, true);
@@ -818,16 +924,18 @@ async function removeItem(id) {
 }
 
 // ---------- recording ----------
+// Every click and keystroke is a step. A new URL makes a new frame; S captures a state that
+// has no URL (an open menu, a modal, a half-filled form) as a frame that replays its steps.
 function startRecording(id) {
   const f = id && frameById(id);
   if (!f) { toast('Select a frame to record from'); return; }
   state.tool = 'move';
   state.live = null;
-  state.rec = { frameId: id, lastAction: null, steps: 0, busy: false };
+  state.rec = { frameId: id, actions: [], lastAction: null, steps: 0, busy: false };
   state.sel = id;
   render();
   postModes();
-  toast('Recording. Click through the app; every new screen becomes the next frame.', true);
+  toast('Recording. Click through the app. New pages become frames; ⌘S captures a state.', true);
 }
 
 function stopRecording(silent = false) {
@@ -838,31 +946,32 @@ function stopRecording(silent = false) {
   if (!silent && rec) toast(rec.steps ? `Recorded ${rec.steps} step${rec.steps === 1 ? '' : 's'}` : 'Stopped recording');
 }
 
-async function recordStep(fromId, path) {
+async function recordStep(fromId, { path, steps, name }) {
   const rec = state.rec;
   const from = frameById(fromId);
   if (!rec || !from || rec.busy) return;
   rec.busy = true;
-  const via = rec.lastAction && Date.now() - rec.lastAction.at < 6000 ? rec.lastAction.label : '';
+  const action = rec.actions.slice();
+  const via = rec.lastAction?.label ?? '';
   try {
     const { frames: [nf] } = await api('POST', '/api/frames', {
-      after: fromId, path, name: nameFromPath(path), target: from.target, width: from.width, height: from.height, via,
+      after: fromId, path, steps, name: name ?? nameFromPath(path), target: from.target, width: from.width, height: from.height, via, action: action.length ? action : undefined,
     });
     if (state.rec !== rec) return;
     rec.frameId = nf.id;
+    rec.actions = [];
     rec.lastAction = null;
     rec.steps += 1;
     state.sel = nf.id;
-    reloadFrame(fromId); // the frame you clicked in goes back to its own state
+    reloadFrame(fromId); // the frame you worked in goes back to its own state
     render();
     postModes();
-    // Keep the new step in view.
-    const s = toScreen(nf.x + nf.width, nf.y + nf.height);
-    if (s.x > canvas.clientWidth - 40 || s.y > canvas.clientHeight - 80) {
+    const sc = toScreen(nf.x + nf.width, nf.y + nf.height);
+    if (sc.x > canvas.clientWidth - 40 || sc.y > canvas.clientHeight - 80) {
       const v = fitTo([from, nf], 80, state.view.z);
       if (v) animateTo(v);
     }
-    toast(`Step ${rec.steps + 1}: ${path}`, true);
+    toast(`Step ${rec.steps + 1}: ${nf.name}`, true);
   } catch (e) {
     toast(e.message);
   } finally {
@@ -870,9 +979,18 @@ async function recordStep(fromId, path) {
   }
 }
 
+function captureState() {
+  const rec = state.rec;
+  if (!rec) return toast('Start recording (R) first');
+  const f = frameById(rec.frameId);
+  if (!rec.actions.length) return toast('Do something in the frame first, then capture');
+  const label = rec.lastAction?.label ?? 'state';
+  recordStep(f.id, { path: f.path, steps: [...(f.steps ?? []), ...rec.actions], name: `${f.name} · ${label}` });
+}
+
 // ---------- messages from frames ----------
 function frameIdForSource(source) {
-  for (const [id, rec] of els) if (rec.kind === 'frame' && rec.iframe.contentWindow === source) return id;
+  for (const [id, rec] of els) if (rec.kind === 'frame' && rec.iframe?.contentWindow === source) return id;
   return null;
 }
 
@@ -880,37 +998,168 @@ window.addEventListener('message', (e) => {
   const m = e.data;
   if (!m?.loupe) return;
   if (!Object.values(state.targets).some((t) => t.proxy === e.origin)) return;
+  if (player && e.source === player.iframe?.contentWindow) { player.onMessage(m); return; }
   const id = frameIdForSource(e.source);
   const f = id && frameById(id);
   if (!f) return;
+  const rec = els.get(id);
   switch (m.type) {
-    case 'hello':
+    case 'hello': {
       postMode(id);
+      const base = (p) => p.split('#')[0];
+      if (f.steps?.length && !rec.replayed && base(m.path) === base(f.path)) {
+        rec.replayed = true;
+        postTo(id, { type: 'replay', steps: f.steps });
+      } else markReady(id);
+    }
     // falls through
     case 'location': {
-      if (state.rec?.frameId === id && m.path !== f.path) { recordStep(id, m.path); return; }
+      if (state.rec?.frameId === id && m.path !== f.path) { recordStep(id, { path: m.path }); return; }
       const prev = state.locations.get(id);
       state.locations.set(id, m.path);
       if (prev !== m.path) { renderFrame(f); if (state.sel === id) renderInspector(); }
       break;
     }
+    case 'replayed':
+      markReady(id);
+      if (!m.ok) toast(`${f.name}: couldn’t replay its steps (${m.error})`);
+      break;
     case 'action':
-      if (state.rec?.frameId === id) state.rec.lastAction = { label: m.label, at: Date.now() };
+      if (state.rec?.frameId === id) {
+        const acts = state.rec.actions;
+        const prev = acts[acts.length - 1];
+        if (m.step?.do === 'type' && prev?.do === 'type' && prev.selector === m.step.selector) acts[acts.length - 1] = m.step;
+        else if (m.step) acts.push(m.step);
+        state.rec.lastAction = { label: m.label, at: Date.now() };
+      }
       break;
     case 'pick':
       openComposer(f, m);
       break;
     case 'key':
-      handleKey({ key: m.key, shiftKey: m.shiftKey, metaKey: false, ctrlKey: false, preventDefault() {}, fromFrame: true });
+      handleKey({ key: m.key, shiftKey: m.shiftKey, metaKey: !!m.mod, ctrlKey: false, preventDefault() {}, fromFrame: true });
       break;
     case 'wheel': {
-      const s = toScreen(f.x + m.x, f.y + m.y);
-      zoomAt(s.x, s.y, Math.exp(-m.deltaY * 0.01));
+      const sc = toScreen(f.x + m.x, f.y + m.y);
+      zoomAt(sc.x, sc.y, Math.exp(-m.deltaY * 0.01));
       break;
     }
     default:
   }
 });
+
+// ---------- play a flow ----------
+// Runs the real flow in one frame: a cursor performs each recorded action, pages change for
+// real, and states without URLs replay their steps. Transitions are the product's own.
+let player = null;
+
+function flowChain(startId) {
+  let head = frameById(startId);
+  const seen = new Set();
+  for (;;) {
+    const inc = state.board.edges.find((e) => e.to === head.id && !seen.has(e.from));
+    if (!inc) break;
+    seen.add(head.id);
+    head = frameById(inc.from);
+  }
+  const chain = [{ frame: head }];
+  const visited = new Set([head.id]);
+  for (;;) {
+    const cur = chain[chain.length - 1].frame;
+    const out = state.board.edges.find((e) => e.from === cur.id && !visited.has(e.to));
+    if (!out) break;
+    const next = frameById(out.to);
+    visited.add(next.id);
+    chain.push({ frame: next, edge: out });
+  }
+  return chain;
+}
+
+function playFlow(id) {
+  const f = id && frameById(id);
+  if (!f) return toast('Select a frame in a flow to play it');
+  const chain = flowChain(id);
+  if (chain.length < 2) return toast('This frame has no flow to play yet. Record one with R.');
+  closePlayer();
+  const first = chain[0].frame;
+  const iframe = h('iframe', { title: 'Flow player' });
+  const caption = h('div', { class: 'pcap' });
+  const dots = h('div', { class: 'pdots' }, chain.map(() => h('span')));
+  const stage = h('div', { class: 'pstage' }, iframe);
+  const playBtn = h('button', { class: 'btn', onclick: () => (player.paused ? resume() : pause()) }, 'Pause');
+  const root = h('div', { id: 'player', role: 'dialog', 'aria-label': 'Play flow' },
+    h('div', { class: 'ptop' }, h('b', {}, first.group), h('span', { class: 'hint' }, `${chain.length} steps`), h('div', { class: 'btns' },
+      h('button', { class: 'btn', onclick: () => start() }, 'Restart'), playBtn, h('button', { class: 'btn', onclick: closePlayer }, 'Close'))),
+    stage,
+    h('div', { class: 'pbottom' }, dots, caption));
+  canvas.append(root);
+  const fit = () => {
+    const cur = chain[Math.min(player.i, chain.length - 1)].frame;
+    const W = canvas.clientWidth - 96;
+    const H = canvas.clientHeight - 170;
+    const k = Math.min(1, W / cur.width, H / cur.height);
+    iframe.style.width = `${cur.width}px`;
+    iframe.style.height = `${cur.height}px`;
+    stage.style.width = `${cur.width * k}px`;
+    stage.style.height = `${cur.height * k}px`;
+    iframe.style.transform = `scale(${k})`;
+  };
+  player = { root, iframe, chain, i: 0, paused: false, waiting: null, fit, token: 0 };
+  const setCaption = (txt) => {
+    caption.textContent = txt;
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i <= player.i));
+  };
+  const wait = (types, ms) => new Promise((resolve) => {
+    const t = setTimeout(() => { player.waiting = null; resolve(null); }, ms);
+    player.waiting = { types, resolve: (m) => { clearTimeout(t); player.waiting = null; resolve(m); } };
+  });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const send = (msg) => iframe.contentWindow?.postMessage({ loupe: true, ...msg }, state.targets[first.target].proxy);
+  player.onMessage = (m) => { if (player.waiting?.types.includes(m.type)) player.waiting.resolve(m); };
+
+  async function loadState(fr) {
+    iframe.classList.add('fade');
+    iframe.src = srcFor(fr);
+    await wait(['hello'], 15000);
+    if (fr.steps?.length) { send({ type: 'replay', steps: fr.steps }); await wait(['replayed'], 15000); }
+    iframe.classList.remove('fade');
+  }
+  async function run(token) {
+    player.i = 0;
+    fit();
+    setCaption(`1/${chain.length} · ${first.name}`);
+    await loadState(first);
+    for (let i = 1; i < chain.length; i += 1) {
+      if (token !== player?.token) return;
+      while (player?.paused) await sleep(150);
+      await sleep(900);
+      const { frame, edge } = chain[i];
+      player.i = i;
+      setCaption(`${i + 1}/${chain.length} · ${edge.label ? `${edge.label} → ` : ''}${frame.name}`);
+      if (edge.action?.length) {
+        send({ type: 'perform', steps: edge.action });
+        await wait(['performed', 'hello'], 15000);
+        await sleep(400);
+      } else {
+        fit();
+        await loadState(frame);
+      }
+      fit();
+    }
+    setCaption(`Done · ${chain.length} steps`);
+  }
+  function start() { player.token += 1; player.paused = false; playBtn.textContent = 'Pause'; run(player.token); }
+  function pause() { player.paused = true; playBtn.textContent = 'Play'; }
+  function resume() { player.paused = false; playBtn.textContent = 'Pause'; }
+  start();
+}
+
+function closePlayer() {
+  if (!player) return;
+  player.token += 1;
+  player.root.remove();
+  player = null;
+}
 
 // ---------- comments ----------
 function placePop() {
@@ -1093,6 +1342,7 @@ function handleKey(e) {
   const k = e.key;
   const mod = e.metaKey || e.ctrlKey;
   if (k === 'Escape') {
+    if (player) return closePlayer();
     if (state.pop) return closePop();
     if (state.rec) return stopRecording();
     if (state.live) { state.live = null; return render(); }
@@ -1100,6 +1350,7 @@ function handleKey(e) {
     if (state.sel) { state.sel = null; return render(); }
     return;
   }
+  if (mod && (k === 's' || k === 'S')) { e.preventDefault(); if (state.rec) captureState(); else toast('⌘S captures a state while recording (R)'); return; }
   if (mod && (k === 'd' || k === 'D')) { e.preventDefault(); if (state.sel && kindOf(state.sel) === 'frame') addVariant(state.sel); return; }
   if (mod && k === '0') { e.preventDefault(); return zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 1 / state.view.z); }
   if (mod && (k === '=' || k === '+')) { e.preventDefault(); return zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 1.25); }
@@ -1114,6 +1365,7 @@ function handleKey(e) {
     case 'c': return setTool(state.tool === 'comment' ? 'move' : 'comment');
     case 'r': return state.rec ? stopRecording() : startRecording(state.sel);
     case 'f': return addFrame();
+    case 'p': return playFlow(state.sel);
     case 'backspace':
     case 'delete':
       if (state.sel && !e.fromFrame) removeItem(state.sel);

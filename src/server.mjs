@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import httpProxy from 'http-proxy';
 import { Store, id } from './store.mjs';
-import { screenshot, closeBrowser } from './shot.mjs';
+import { PagePool, sigOf } from './pool.mjs';
 import { JobRunner } from './jobs.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -39,6 +39,49 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
   const uiOrigin = `http://localhost:${port}`;
   const project = name ?? path.basename(path.resolve(root));
   const jobs = new JobRunner({ store, uiUrl: uiOrigin, repo: path.resolve(root) });
+  const pool = new PagePool({ max: Number(process.env.LOUPE_POOL ?? 6) });
+  const snaps = new Map(); // frameId -> { sig, rev, buf, type, v, pending }
+  let rev = 0;
+  let interest = new Set();
+  const frameUrl = (f) => {
+    const t = runtime.get(f.target);
+    if (!t) throw new Error(`Unknown target ${f.target}`);
+    return t.proxyUrl + f.path;
+  };
+  function refreshSnap(f) {
+    const s = snaps.get(f.id) ?? { v: 0 };
+    snaps.set(f.id, s);
+    if (s.pending) return s.pending;
+    const startRev = rev;
+    s.pending = pool.run(async () => {
+      const cur = store.board.frames.find((x) => x.id === f.id);
+      if (!cur) return;
+      const sig = sigOf(frameUrl(cur), cur);
+      if (s.buf && s.sig === sig && s.rev === rev) return;
+      const buf = await pool.screenshot(cur.id, frameUrl(cur), cur, { type: 'jpeg', quality: 70 });
+      Object.assign(s, { sig, rev: startRev, buf, type: 'image/jpeg', v: s.v + 1 });
+      sendEvent('snap', { id: cur.id, v: s.v });
+    }).catch(() => {}).finally(() => { s.pending = null; });
+    return s.pending;
+  }
+
+  // Code changes: hot reload updates warm pages; stills the canvas is showing get refreshed.
+  const IGNORE = /(^|[\\/])(node_modules|\.git|\.next|\.turbo|\.vercel|dist|build|out|coverage|test-results|playwright-report|\.loupe|boards|tmp)([\\/]|$)/;
+  let codeTimer;
+  try {
+    fs.watch(path.resolve(root), { recursive: true }, (_, file) => {
+      if (!file || IGNORE.test(file) || /\.(log|tsbuildinfo)$/.test(file)) return;
+      pool.codeChanged();
+      clearTimeout(codeTimer);
+      codeTimer = setTimeout(() => {
+        rev += 1;
+        for (const id of interest) {
+          const f = store.board.frames.find((x) => x.id === id);
+          if (f && snaps.get(id)?.buf) refreshSnap(f);
+        }
+      }, 400);
+    });
+  } catch { /* recursive watch unsupported: snapshots refresh on request */ }
 
   // ---------- targets ----------
   const runtime = new Map(); // name -> { url, port, proxyUrl, up, server }
@@ -135,7 +178,12 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
     project,
     board: store.board,
     targets: Object.fromEntries([...runtime].map(([k, t]) => [k, { url: t.url, proxy: t.proxyUrl, up: t.up }])),
+    snaps: Object.fromEntries([...snaps].filter(([, v]) => v.v).map(([k, v]) => [k, v.v])),
   });
+  function sendEvent(type, data) {
+    const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const res of clients) res.write(msg);
+  }
   function broadcast() {
     const data = `data: ${payload()}\n\n`;
     for (const res of clients) res.write(data);
@@ -161,7 +209,7 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
   });
 
   route('POST', '/api/edges', ({ body }) => {
-    const edge = store.link(body.from, body.to, body.label);
+    const edge = store.link(body.from, body.to, body.label, body.action);
     store.commit();
     return edge;
   });
@@ -173,6 +221,8 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
   });
 
   route('DELETE', '/api/items/:id', ({ params }) => {
+    pool.forget(params.id);
+    snaps.delete(params.id);
     const ok = store.remove(params.id);
     store.commit();
     return { ok };
@@ -217,12 +267,72 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
     return { name: body.name, url: t.url, proxy: t.proxyUrl };
   });
 
+  // ---------- agent senses: warm pages ----------
   route('GET', '/api/shot/:id', async ({ params, url }) => {
     const f = store.frame(params.id);
-    const t = runtime.get(f.target);
-    if (!t) throw new Error(`Unknown target ${f.target}`);
-    const png = await screenshot(t.proxyUrl + f.path, { width: f.width, height: f.height, fullPage: url.searchParams.get('full') === '1' });
+    const png = await pool.screenshot(f.id, frameUrl(f), f, { fullPage: url.searchParams.get('full') === '1' });
     return { __raw: png, type: 'image/png' };
+  });
+
+  route('GET', '/api/inspect/:id', async ({ params, url }) => {
+    const f = store.frame(params.id);
+    const outline = await pool.inspect(f.id, frameUrl(f), f, { selector: url.searchParams.get('selector') || null, maxNodes: Number(url.searchParams.get('max') ?? 220) });
+    return { outline };
+  });
+
+  route('GET', '/api/check/:id', async ({ params }) => {
+    const f = store.frame(params.id);
+    return { issues: await pool.check(f.id, frameUrl(f), f) };
+  });
+
+  // Drive a frame's state with steps. With `capture`, the state you end in becomes a new
+  // frame (path + replayable steps), linked from this one.
+  route('POST', '/api/act/:id', async ({ params, body }) => {
+    const f = store.frame(params.id);
+    if (!Array.isArray(body.steps) || !body.steps.length) throw new Error('steps required');
+    const r = await pool.act(f.id, frameUrl(f), f, body.steps);
+    let frame = null;
+    if (body.capture) {
+      const c = body.capture === true ? {} : body.capture;
+      const last = body.steps[body.steps.length - 1];
+      frame = store.addFrame({
+        name: c.name ?? `${f.name} · ${last.label ?? last.do}`,
+        group: c.group ?? f.group,
+        path: r.path,
+        target: f.target,
+        width: f.width,
+        height: f.height,
+        after: c.near ? undefined : f.id,
+        near: c.near,
+        via: c.via ?? last.label ?? (last.selector ? `${last.do} ${last.selector}` : last.do),
+        action: body.steps,
+        note: c.note,
+      });
+      if (r.steps.length) frame.steps = r.steps;
+      store.commit();
+      snaps.set(frame.id, { sig: sigOf(frameUrl(frame), frame), rev, buf: r.png, type: 'image/png', v: 1 });
+    }
+    return { path: r.path, navigated: r.navigated, steps: r.steps, log: r.log, errors: r.errors, frame, png: r.png.toString('base64') };
+  });
+
+  // The canvas tells us which frames it is showing as stills, so code changes refresh those first.
+  route('POST', '/api/interest', ({ body }) => {
+    interest = new Set(Array.isArray(body.ids) ? body.ids : []);
+    return { ok: true };
+  });
+
+  route('GET', '/api/snap/:id', async ({ params }) => {
+    const f = store.frame(params.id);
+    const s = snaps.get(f.id);
+    const fresh = s?.buf && s.sig === sigOf(frameUrl(f), f) && s.rev === rev;
+    if (s?.buf) {
+      if (!fresh) refreshSnap(f); // stale-while-revalidate
+      return { __raw: s.buf, type: s.type ?? 'image/jpeg' };
+    }
+    await refreshSnap(f);
+    const now = snaps.get(f.id);
+    if (!now?.buf) throw new Error('Snapshot failed');
+    return { __raw: now.buf, type: now.type ?? 'image/jpeg' };
   });
 
   // ---------- HTTP ----------
@@ -284,7 +394,7 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
       for (const res of clients) res.end();
       for (const t of runtime.values()) { t.server.close(); t.proxy.close(); }
       server.close();
-      await closeBrowser();
+      await pool.close();
     },
   };
 }
