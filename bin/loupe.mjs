@@ -12,6 +12,7 @@ const { values } = parseArgs({
     board: { type: 'string', short: 'b' },
     port: { type: 'string', short: 'p', default: process.env.LOUPE_PORT ?? '4400' },
     name: { type: 'string', short: 'n' },
+    dev: { type: 'string', short: 'd' },
     help: { type: 'boolean', short: 'h' },
   },
 });
@@ -25,6 +26,8 @@ if (values.help) {
   --port, -p     canvas port (default $LOUPE_PORT or 4400; 0 picks a free one).
                  Targets get the next free ports after it.
   --name, -n     project name shown on the canvas
+  --dev, -d      how to start the app in a variation's worktree, with {port}
+                 (default: the package manager's dev script with --port {port})
 
   env: LOUPE_PORT, LOUPE_PROXY_HOST (default 127.0.0.1), LOUPE_POOL (warm pages, default 6),
        LOUPE_CHROMIUM (browser path), LOUPE_CLAUDE (claude CLI for agent jobs)`);
@@ -38,7 +41,7 @@ const freePort = () => new Promise((resolve, reject) => {
 const root = path.resolve(values.root);
 const board = values.board ? path.resolve(values.board) : path.join(root, '.loupe');
 const port = Number(values.port) || (await freePort());
-const loupe = await startLoupe({ root, board, target: values.target, port, name: values.name });
+const loupe = await startLoupe({ root, board, target: values.target, port, name: values.name, dev: values.dev });
 const targets = [...loupe.runtime].map(([k, t]) => `  ${k.padEnd(8)} ${t.url}  →  ${t.proxyUrl}`).join('\n');
 console.log(`\n  Loupe  ${loupe.url}\n  Repo   ${root}\n  Board  ${path.join(board, 'board.json')}\n${targets}\n`);
 

@@ -123,6 +123,23 @@ ${comment.replies.length ? `Thread:\n${comment.replies.map((r) => `- ${r.author}
 3. loupe_screenshot again and look at it. Iterate until it's right.
 4. loupe_reply ${comment.id} with what you changed in one or two sentences, resolve true.`,
   },
+  variation: {
+    title: 'Variation',
+    tools: CODE_TOOLS,
+    prompt: ({ frame, text, variation: v }) => `You're making one of ${v.of} variations of a screen, side by side on Loupe, a canvas of the live product. You are in your own git worktree (a full copy of the repo on branch ${v.branch}); your edits hot-reload only in your frame. The person compares the variations and keeps one.
+
+Your frame: ${describeFrame(frame)}
+The original it starts from: ${v.sourceFrameId}
+
+Request: ${text}
+Direction: ${v.mode === 'layout' ? 'Layout. Change structure, hierarchy and composition; keep the visual style and tokens.' : v.mode === 'style' ? 'Style. Keep the structure; change type, color, spacing, surfaces and detail within the design system.' : 'Creative. Anything goes that serves the person using this screen; be bold.'}
+You are variation ${v.n} of ${v.of}. ${v.n === 1 ? 'Take the most direct answer to the request.' : v.n === 2 ? 'Take a clearly different approach from the obvious one.' : 'Take the most different approach that still works.'}
+
+1. loupe_screenshot ${frame.id}. Find the code that renders ${frame.path}. Read DESIGN.md or the design tokens if present.
+2. Change the code in this worktree only. Use the codebase's own components and tokens.
+3. loupe_screenshot ${frame.id} again and judge it. Iterate until it's right.
+4. Don't commit. End with 2–3 lines: what this variation does differently.`,
+  },
   ask: {
     title: 'Ask',
     tools: CODE_TOOLS,
@@ -146,7 +163,7 @@ export class JobRunner {
     for (const j of store.board.jobs ?? []) if (j.status === 'running') { j.status = 'failed'; j.error = 'Loupe restarted'; }
   }
 
-  start({ kind, frameId, commentId, refId, text }) {
+  start({ kind, frameId, commentId, refId, text, cwd, variation }) {
     const spec = KINDS[kind];
     if (!spec) throw new Error(`Unknown job kind ${kind}`);
     const board = this.store.board;
@@ -156,12 +173,12 @@ export class JobRunner {
     if (kind !== 'ask' && !frame) throw new Error('This job needs a frame');
     if (['fix'].includes(kind) && !comment) throw new Error('This job needs a comment');
     if (kind === 'use-21st' && !ref?.component?.id) throw new Error('This reference has no 21st.dev component id');
-    if (kind === 'ask' && !text?.trim()) throw new Error('Say what you want');
+    if ((kind === 'ask' || kind === 'variation') && !text?.trim()) throw new Error('Say what you want');
 
-    const prompt = spec.prompt({ board, frame, comment, ref, text });
+    const prompt = spec.prompt({ board, frame, comment, ref, text, variation });
     const job = this.store.addJob({
       kind,
-      title: kind === 'ask' ? text.trim().slice(0, 80) : spec.title,
+      title: kind === 'ask' ? text.trim().slice(0, 80) : kind === 'variation' ? `Variation ${variation.n} · ${text.trim().slice(0, 60)}` : spec.title,
       frameId: frame?.id ?? null,
       commentId: comment?.id ?? null,
     });
@@ -178,7 +195,7 @@ export class JobRunner {
       '--allowedTools', spec.tools.join(','),
     ];
     const proc = spawn(process.env.LOUPE_CLAUDE ?? 'claude', args, {
-      cwd: this.repo,
+      cwd: cwd ?? this.repo,
       env: { ...process.env, LOUPE_URL: this.uiUrl },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

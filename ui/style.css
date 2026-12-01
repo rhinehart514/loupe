@@ -439,3 +439,4 @@ code.install { font: 10.5px/15px var(--mono); color: var(--muted); background: v
 .tok-swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .tok-kind { font: 10px var(--mono); color: var(--faint); text-align: center; }
 .pad { padding: 8px 12px; }
+.seg.seg2 { grid-template-columns: repeat(2, 1fr); }

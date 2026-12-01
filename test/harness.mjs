@@ -64,12 +64,12 @@ export async function startDemo({ env = {} } = {}) {
   return { url: `http://localhost:${port}`, port, proc, close: () => stop(proc) };
 }
 
-export async function startLoupe({ target, board, root = 'demo', env = {} } = {}) {
+export async function startLoupe({ target, board, root = 'demo', env = {}, args = [] } = {}) {
   const dir = board ?? fs.mkdtempSync(path.join(os.tmpdir(), 'loupe-test-'));
   for (let attempt = 0; ; attempt += 1) {
     const port = await freePort();
     try {
-      const { proc } = await run(['bin/loupe.mjs', '--target', target, '--root', root, '--board', dir, '--port', String(port), '--name', 'Test'], {
+      const { proc } = await run(['bin/loupe.mjs', '--target', target, '--root', root, '--board', dir, '--port', String(port), '--name', 'Test', ...args], {
         ready: /Loupe\s+(http\S+)/, name: 'loupe', env: { LOUPE_CLAUDE: '/nonexistent/claude', ...env },
       });
       const url = `http://localhost:${port}`;

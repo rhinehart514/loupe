@@ -40,7 +40,7 @@ const MIME = {
 // Feature-owned board collections must exist before the Store reads the board.
 for (const f of features) for (const [kind, opts] of Object.entries(f.kinds ?? {})) Store.registerKind(kind, opts);
 
-export async function startLoupe({ root, board, target, port = 4400, name }) {
+export async function startLoupe({ root, board, target, port = 4400, name, dev }) {
   const store = new Store(board ?? path.join(root, '.loupe'));
   const uiOrigin = `http://localhost:${port}`;
   const project = name ?? path.basename(path.resolve(root));
@@ -177,6 +177,16 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
     return entry;
   }
 
+  // Stop proxying a target and forget it (variations clean up their worktree targets).
+  async function stopTarget(tname) {
+    if (tname === 'main') throw new Error('The main target stays');
+    const t = runtime.get(tname);
+    runtime.delete(tname);
+    delete store.board.targets[tname];
+    if (t) { t.proxy.close(); await new Promise((r) => { t.server.closeAllConnections?.(); t.server.close(() => r()); }); }
+    broadcastTargets();
+  }
+
   const persisted = { ...store.board.targets };
   if (target) persisted.main = target;
   if (!persisted.main) throw new Error('No target. Pass --target http://localhost:3000');
@@ -219,7 +229,9 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
     sendEvent,
     snapshot,
     startTarget,
+    stopTarget,
     checkTargets,
+    dev: dev ?? null, // --dev: start command for the app in a worktree, with {port}
     // A mutation: one undo step when a person did it on the canvas, plain commit otherwise.
     edit: (req, label, fn) => store.transact(fn, { label, undoable: isHuman(req) }),
     proxy: {

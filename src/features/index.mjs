@@ -8,6 +8,7 @@ import jobs from './jobs.mjs';
 import undo from './undo.mjs';
 import source from './source.mjs';
 import tokens from './tokens.mjs';
+import variations from './variations.mjs';
 
 export default [
   board,
@@ -18,4 +19,5 @@ export default [
   undo,
   source,
   tokens,
+  variations,
 ];

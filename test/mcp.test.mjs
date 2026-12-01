@@ -34,7 +34,7 @@ after(async () => { await client?.close(); await s?.close(); });
 
 test('lists every tool', async () => {
   const names = (await client.listTools()).tools.map((x) => x.name);
-  for (const n of ['loupe_board', 'loupe_add_frames', 'loupe_update', 'loupe_remove', 'loupe_link', 'loupe_comments', 'loupe_reply', 'loupe_add_refs', 'loupe_add_target', 'loupe_add_frame_note', 'loupe_view_image', 'loupe_inspect', 'loupe_check', 'loupe_act', 'loupe_screenshot', 'loupe_source', 'loupe_edit_source', 'loupe_tokens', 'loupe_set_token']) {
+  for (const n of ['loupe_board', 'loupe_add_frames', 'loupe_update', 'loupe_remove', 'loupe_link', 'loupe_comments', 'loupe_reply', 'loupe_add_refs', 'loupe_add_target', 'loupe_add_frame_note', 'loupe_view_image', 'loupe_inspect', 'loupe_check', 'loupe_act', 'loupe_screenshot', 'loupe_source', 'loupe_edit_source', 'loupe_tokens', 'loupe_set_token', 'loupe_variations', 'loupe_use_variation', 'loupe_discard_variations']) {
     assert.ok(names.includes(n), `missing ${n}`);
   }
 });
