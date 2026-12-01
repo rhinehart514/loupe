@@ -9,6 +9,7 @@ import undo from './undo.mjs';
 import source from './source.mjs';
 import tokens from './tokens.mjs';
 import variations from './variations.mjs';
+import draw from './draw.mjs';
 
 export default [
   board,
@@ -20,4 +21,5 @@ export default [
   source,
   tokens,
   variations,
+  draw,
 ];

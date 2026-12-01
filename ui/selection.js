@@ -27,5 +27,5 @@ export function select(id, { toggle = false, add = false } = {}) {
 
 export const setSelection = (ids, primary) => commit(new Set(ids), primary);
 export const isSelected = (id) => state.selection.has(id);
-// Things you can move, nudge and delete together: frames and references.
-export const selectedBoxes = () => [...state.selection].filter((id) => ['frame', 'ref'].includes(kindOf(id)));
+// Things you can move, nudge and delete together: frames, references and drawn shapes.
+export const selectedBoxes = () => [...state.selection].filter((id) => ['frame', 'ref', 'shape'].includes(kindOf(id)));

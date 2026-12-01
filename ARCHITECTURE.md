@@ -157,6 +157,7 @@ All in `ui/registry.js`. Call them at import time.
 | `registerFrameDecorator({ id, update(frame, rec) })` | after a frame renders, with `{ root, body, still, iframe, label }` |
 | `registerFrameSrc((frame, url) => url)` | where a frame loads from; postMessage origins follow |
 | `registerLiveFilter((frame) => false)` | keep a frame a still |
+| `registerCanvasTool({ id, down(e, { rect, drag, world }) })` | when `state.tool === id`, it owns a press on the canvas (drawing tools). `drag(e, { move, up })` captures the pointer |
 | `registerSSE(type, (data) => {})` | your server feature's events |
 
 Import anything else directly: `state.js` (`state`, `on`, `api`, lookups, `srcFor`),

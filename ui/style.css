@@ -440,3 +440,30 @@ code.install { font: 10.5px/15px var(--mono); color: var(--muted); background: v
 .tok-kind { font: 10px var(--mono); color: var(--faint); text-align: center; }
 .pad { padding: 8px 12px; }
 .seg.seg2 { grid-template-columns: repeat(2, 1fr); }
+
+/* ---------- drawing (ui/features/draw.js) ---------- */
+#shapes { position: absolute; left: 0; top: 0; z-index: 3; }
+.shape { position: absolute; transform-origin: center; }
+.shape-body { position: absolute; inset: 0; border-radius: 4px; }
+.shape svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.shape svg .hit { pointer-events: stroke; }
+.shape[data-type="line"] svg, .shape[data-type="arrow"] svg, .shape[data-type="path"] svg { pointer-events: none; }
+.shape[data-type="line"] svg polyline.hit, .shape[data-type="arrow"] svg polyline.hit, .shape[data-type="path"] svg polyline.hit { pointer-events: stroke; }
+.shape[data-type="line"], .shape[data-type="arrow"], .shape[data-type="path"] { pointer-events: none; }
+.shape[data-type="line"] .handle, .shape[data-type="arrow"] .handle { pointer-events: auto; }
+.shape[data-type="note"] .shape-body { box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 6px 16px rgba(0,0,0,.08); }
+.shape-text { width: 100%; height: 100%; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.3; outline: none; cursor: default; font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif; }
+.shape[data-type="note"] .shape-text { padding: 16px; overflow: hidden; }
+.shape.editing .shape-text { cursor: text; user-select: text; }
+.shape.sel { outline: calc(1.5px / var(--z, 1)) solid var(--accent); outline-offset: calc(2px / var(--z, 1)); }
+.shape.sel[data-type="line"], .shape.sel[data-type="arrow"] { outline: none; }
+.shape .handle { position: absolute; width: calc(9px / var(--z, 1)); height: calc(9px / var(--z, 1)); margin: calc(-4.5px / var(--z, 1)) 0 0 calc(-4.5px / var(--z, 1)); background: #fff; border: calc(1.5px / var(--z, 1)) solid var(--accent); border-radius: 2px; z-index: 1; }
+.shape .handle[data-handle="nw"], .shape .handle[data-handle="se"] { cursor: nwse-resize; }
+.shape .handle[data-handle="ne"], .shape .handle[data-handle="sw"] { cursor: nesw-resize; }
+.shape .handle[data-handle^="p"] { cursor: move; border-radius: 50%; }
+.shape-ghost { position: absolute; overflow: visible; pointer-events: none; z-index: 4; fill: rgba(47, 107, 255, .08); stroke: var(--accent); stroke-width: calc(1.5px / var(--z, 1)); }
+.colorrow { display: grid; grid-template-columns: 28px 1fr; gap: 6px; align-items: center; }
+.swatch { width: 28px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
+.notecolors { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.notecolors button { aspect-ratio: 1; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--border); }
+.notecolors button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }

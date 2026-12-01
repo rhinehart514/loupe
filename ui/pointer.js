@@ -10,6 +10,7 @@ import { renderEdges } from './edges.js';
 import { renderPins, openThread, closePop } from './comments.js';
 import { moveItems } from './actions.js';
 import { setLiveFrame } from './tools.js';
+import { registry } from './registry.js';
 
 export let spaceDown = false;
 export const setSpace = (v) => { spaceDown = v; document.body.classList.toggle('space', v); };
@@ -67,7 +68,7 @@ function marquee(e, r) {
       const a = toWorld(left, top);
       const b = toWorld(left + Math.abs(x - sx), top + Math.abs(y - sy));
       const area = { x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y };
-      const hit = [...state.board.frames, ...state.board.refs].filter((it) => intersects(area, it)).map((it) => it.id);
+      const hit = [...state.board.frames, ...state.board.refs, ...(state.board.shapes ?? [])].filter((it) => intersects(area, it)).map((it) => it.id);
       setSelection([...base, ...hit]);
     },
     up: () => {
@@ -140,6 +141,9 @@ canvas.addEventListener('pointerdown', (e) => {
 
   if (e.button === 1 || spaceDown || state.tool === 'hand') { e.preventDefault(); return pan(e, r); }
   if (e.button !== 0) return;
+  // A feature's tool (drawing a shape, say) owns the press.
+  const tool = registry.canvasTools.get(state.tool);
+  if (tool) { e.preventDefault(); return tool.down(e, { rect: r, drag, world: toWorld(e.clientX - r.left, e.clientY - r.top) }); }
   const id = e.target.closest('[data-id]')?.dataset.id;
   if (!id) {
     if (state.tool === 'move') return marquee(e, r);

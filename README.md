@@ -7,6 +7,7 @@ A design canvas like pen.dev, except every frame is your running product. There 
 - **Edit in place**: press `E` and click any element. The inspector shows the file and line that render it (the nearest component in your repo, through CSS modules and `cn()`), where its text is set, and the CSS rule behind its classes. Change the text or classes there and the source file is edited; the frame hot-reloads. *Undo last edit* reverts it. Hold Alt and hover to measure the distance to another element (or to the container's edges), in the app's own pixels. Agents get the same with `loupe_source` and `loupe_edit_source`.
 - **Tokens**: the Tokens tab lists the app's CSS custom properties as the selected frame renders them (colors, sizes, numbers), each tied to the line in your CSS that declares it. Typing previews the value in every live frame; Enter writes the declaration. Aliases (`--color-sage: var(--sage)`) edit the token they point to. Values that come from a library aren't claimed.
 - **Light and dark**: a frame can follow the app or be forced light or dark (inspector → Theme), with a one-click copy in the other scheme below it. It works inside the real app: media queries, `matchMedia`, `color-scheme`, and a `.dark` class when your CSS uses one. Stills and agent screenshots match.
+- **Drawing**: rectangles (`B`), ellipses (`O`), lines (`L`), arrows (`A`), text (`T`), sticky notes (`N`) and the pen (`D`) annotate the canvas around your frames: drag to draw (Shift for square or 45°), click for a default size, double-click text to edit. Shapes move, resize, delete and undo like frames, export as SVG, and a note's *Send to agent* starts an agent with the note and the frame it sits next to. They're never a stand-in for the product: frames stay the real app.
 - **Comments**: press `C` and click any element. The note is pinned to that element's CSS selector, and agents read it over MCP.
 - **Variations**: in a frame's inspector, say what to explore, pick Layout, Style or Creative and how many (2–4). Each variation gets its own git worktree (branched from your last commit, with your untracked `.env` files), its own dev server and its own agent, and lands as a live frame below the original. *Use* applies that variation's changes to your checkout, uncommitted, and removes every worktree, branch, dev server and frame of the set; *Discard all* removes them without applying anything. Loupe starts the app with your package manager's `dev` script and `--port`; pass `--dev "<command with {port}>"` if yours differs.
 - **Other targets**: register another dev server as a target, and a frame can point at it.
@@ -37,7 +38,7 @@ Requires Node 24+ and a Chromium for the warm pages behind stills and agent tool
 claude mcp add loupe -s user -- node /path/to/loupe/bin/loupe-mcp.mjs   # LOUPE_URL defaults to http://localhost:4400
 ```
 
-Tools: `loupe_board`, `loupe_add_frames`, `loupe_update`, `loupe_remove`, `loupe_link`, `loupe_comments`, `loupe_reply`, `loupe_add_refs`, `loupe_add_target`, `loupe_add_frame_note`, `loupe_view_image`, `loupe_inspect`, `loupe_check`, `loupe_act`, `loupe_screenshot`, `loupe_source`, `loupe_edit_source`, `loupe_tokens`, `loupe_set_token`, `loupe_variations`, `loupe_use_variation`, `loupe_discard_variations`.
+Tools: `loupe_board`, `loupe_add_frames`, `loupe_update`, `loupe_remove`, `loupe_link`, `loupe_comments`, `loupe_reply`, `loupe_add_refs`, `loupe_add_target`, `loupe_add_frame_note`, `loupe_view_image`, `loupe_inspect`, `loupe_check`, `loupe_act`, `loupe_screenshot`, `loupe_source`, `loupe_edit_source`, `loupe_tokens`, `loupe_set_token`, `loupe_variations`, `loupe_use_variation`, `loupe_discard_variations`, `loupe_draw`.
 
 ## Keys
 
@@ -54,6 +55,7 @@ Tools: `loupe_board`, `loupe_add_frames`, `loupe_update`, `loupe_remove`, `loupe
 | Double-click | Use one frame live |
 | `C` | Comment |
 | `E` | Edit an element in its source |
+| `B` `O` `L` `A` `T` `N` `D` | Rectangle, ellipse, line, arrow, text, sticky note, pen |
 | `⌘P` | Command palette: actions, frames, notes |
 | `⌘F` | Find frames and notes |
 | `R` | Record a flow; `⌘S` captures a state while recording |

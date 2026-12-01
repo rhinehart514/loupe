@@ -93,7 +93,7 @@ export function fitTo(items, pad = 80, maxZ = 1) {
 }
 
 export function fitAll() {
-  const v = fitTo([...state.board.frames, ...state.board.refs]);
+  const v = fitTo([...state.board.frames, ...state.board.refs, ...(state.board.shapes ?? [])]);
   if (v) animateTo(v);
 }
 

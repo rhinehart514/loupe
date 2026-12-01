@@ -46,7 +46,7 @@ export function handleKey(e) {
   if (mod && (k === 'y' || k === 'Y')) { e.preventDefault(); return redo(); }
   if (mod && (k === 's' || k === 'S')) { e.preventDefault(); if (state.rec) captureState(); else toast('⌘S captures a state while recording (R)'); return; }
   if (mod && (k === 'd' || k === 'D')) { e.preventDefault(); if (state.sel && kindOf(state.sel) === 'frame') addVariant(state.sel); return; }
-  if (mod && (k === 'a' || k === 'A')) { e.preventDefault(); return setSelection([...state.board.frames, ...state.board.refs].map((x) => x.id), state.sel); }
+  if (mod && (k === 'a' || k === 'A')) { e.preventDefault(); return setSelection([...state.board.frames, ...state.board.refs, ...(state.board.shapes ?? [])].map((x) => x.id), state.sel); }
   if (mod && k === '0') { e.preventDefault(); return zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 1 / state.view.z); }
   if (mod && (k === '=' || k === '+')) { e.preventDefault(); return zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 1.25); }
   if (mod && k === '-') { e.preventDefault(); return zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 0.8); }

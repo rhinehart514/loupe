@@ -6,3 +6,4 @@ import './features/palette.js';
 import './features/theme.js';
 import './features/tokens.js';
 import './features/variations.js';
+import './features/draw.js';

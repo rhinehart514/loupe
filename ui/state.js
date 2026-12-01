@@ -53,7 +53,7 @@ export async function api(method, path, body, { human = true } = {}) {
 
 // ---------- the board mirror ----------
 const index = new Map(); // id -> { kind, item }
-const SINGULAR = { frames: 'frame', refs: 'ref', edges: 'edge', comments: 'comment', jobs: 'job' };
+const SINGULAR = { frames: 'frame', refs: 'ref', edges: 'edge', comments: 'comment', jobs: 'job', shapes: 'shape' };
 
 function reindex() {
   index.clear();
@@ -70,7 +70,7 @@ export const refById = (id) => ofKind(id, 'refs');
 export const edgeById = (id) => ofKind(id, 'edges');
 export const commentById = (id) => ofKind(id, 'comments');
 export const kindOf = (id) => { const e = index.get(id); return e ? SINGULAR[e.kind] ?? e.kind : null; };
-export const itemById = (id) => frameById(id) ?? refById(id); // things with a box on the canvas
+export const itemById = (id) => frameById(id) ?? refById(id) ?? ofKind(id, 'shapes'); // things with a box on the canvas
 export const runningJobs = () => (state.board.jobs ?? []).filter((j) => j.status === 'running');
 export const srcFor = (f) => {
   const t = state.targets[f.target];

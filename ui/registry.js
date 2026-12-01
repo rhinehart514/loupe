@@ -14,6 +14,7 @@ export const registry = {
   sse: new Map(), // event type -> [handler(data)]
   frameSrc: [], // (frame, url) -> url | undefined
   liveFilters: [], // (frame) -> false to keep a frame a still
+  canvasTools: new Map(), // tool id -> { down(e, { rect, drag, world }) }
 };
 
 const byOrder = (list) => list.sort((a, b) => (a.order ?? 500) - (b.order ?? 500));
@@ -53,5 +54,8 @@ export function registerSSE(type, handler) {
 // Where a frame loads from. Each transform gets the URL so far and may return another
 // (a per-frame origin, a draft file). Message origins follow automatically.
 export const registerFrameSrc = (fn) => { registry.frameSrc.push(fn); return fn; };
+// A canvas tool that handles pointer-down itself when it's the current tool (drawing tools).
+// down(e, { rect, drag(e, { move, up }), world: { x, y } }).
+export const registerCanvasTool = (t) => { registry.canvasTools.set(t.id, t); return t; };
 // Veto running a frame live (semantic zoom, say). Return false to keep it a still.
 export const registerLiveFilter = (fn) => { registry.liveFilters.push(fn); return fn; };
