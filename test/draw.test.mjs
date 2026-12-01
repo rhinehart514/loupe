@@ -1,4 +1,4 @@
-// Drawing: shapes from tools and the API, resize, text editing, notes to agents, SVG export,
+// Drawing: the trimmed toolbar, shapes from tools and the API, resize, text editing, SVG export,
 // and the shared selection, delete and undo.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -32,6 +32,21 @@ before(async () => {
   assert.ok(p.x < box.x + box.width - 260 && p.y < box.y + box.height - 80, `drawing area on screen (${JSON.stringify(p)})`);
 });
 after(async () => { await browser?.close(); await s?.close(); });
+
+test('the toolbar holds only the sticky note and the arrow; other shapes stay on their keys', async () => {
+  const labels = await page.locator('#toolbar button.tool').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label')));
+  assert.ok(labels.includes('Sticky note') && labels.includes('Arrow'), labels.join(', '));
+  for (const gone of ['Rectangle', 'Ellipse', 'Line', 'Text', 'Pen']) assert.ok(!labels.includes(gone), `${gone} is not in the toolbar`);
+  await page.click('#toolbar button[aria-label="Sticky note"]');
+  assert.equal(await page.evaluate(() => loupe.state.tool), 'note');
+  await page.keyboard.press('Escape');
+  for (const [key, tool] of [['o', 'ellipse'], ['l', 'line'], ['d', 'path']]) {
+    await page.keyboard.press(key);
+    assert.equal(await page.evaluate(() => loupe.state.tool), tool, `${key} selects ${tool}`);
+    await page.keyboard.press(key);
+    assert.equal(await page.evaluate(() => loupe.state.tool), 'move');
+  }
+});
 
 test('the API validates shapes and SVG export escapes what it is given', async () => {
   await assert.rejects(s.loupe.api('POST', '/api/shapes', { type: 'star', x: 0, y: 0 }), /type must be one of/);
@@ -81,7 +96,7 @@ test('text: click to place, type, ⌘Enter to finish', async () => {
   assert.ok(t);
 });
 
-test('arrow keeps its points; a sticky note goes to an agent', async () => {
+test('arrow keeps its points; a sticky note takes text and has no agent button', async () => {
   await page.keyboard.press('a');
   const a = await at(1500, 600);
   const b = await at(1650, 680);
@@ -99,11 +114,11 @@ test('arrow keeps its points; a sticky note goes to an agent', async () => {
   await page.waitForSelector('.shape.editing');
   await page.keyboard.type('Try a warmer empty state');
   await page.keyboard.press('Meta+Enter');
-  const note = await until(async () => (await board()).shapes.find((x) => x.type === 'note' && x.text));
-  await page.click('#inspector button:has-text("Send to agent")');
-  const job = await until(async () => (await board()).jobs.find((j) => j.title === 'Try a warmer empty state'));
-  assert.equal(job.kind, 'ask');
-  assert.ok(note);
+  const note = await until(async () => (await board()).shapes.find((x) => x.type === 'note' && x.text === 'Try a warmer empty state'));
+  await page.waitForSelector('#inspector button:has-text("Copy SVG")');
+  assert.equal(await page.locator('#inspector button:has-text("Send to agent")').count(), 0);
+  const res = await fetch(`${s.loupe.url}/api/shapes/${note.id}/send`, { method: 'POST' });
+  assert.equal(res.ok, false, 'the send route is gone');
 });
 
 test('a marquee selects shapes with everything else, and they export together', async () => {

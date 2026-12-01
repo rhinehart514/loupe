@@ -1,6 +1,7 @@
 // Drawing tools: rectangle (B), ellipse (O), line (L), arrow (A), text (T), sticky note (N),
 // pen (D). Shapes sit above frames as annotations; they move, nudge, delete and undo with
 // everything else. Drag to draw (Shift keeps it square or at 45°); click for a default size.
+// Only the note and the arrow sit in the toolbar; the rest are keys and ⌘P commands.
 import { h, world, snap } from '../dom.js';
 import { state, on, api, kindOf } from '../state.js';
 import { registerCanvasTool, registerInspectorSection, registerKey, registerToolbarItem } from '../registry.js';
@@ -14,22 +15,22 @@ import { toast } from '../toast.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const TOOLS = [
-  ['rect', 'Rectangle', 'B', '<rect x="4" y="5" width="14" height="12" rx="2"/>'],
-  ['ellipse', 'Ellipse', 'O', '<ellipse cx="11" cy="11" rx="7.5" ry="6.5"/>'],
-  ['line', 'Line', 'L', '<path d="M4.5 17.5 17.5 4.5"/>'],
-  ['arrow', 'Arrow', 'A', '<path d="M4.5 17.5 17.5 4.5M10 4.5h7.5V12"/>'],
-  ['text', 'Text', 'T', '<path d="M5 5.5h12M11 5.5v12"/>'],
-  ['note', 'Sticky note', 'N', '<path d="M4.5 4.5h13v8l-5 5h-8z"/><path d="M17.5 12.5h-5v5"/>'],
-  ['path', 'Pen', 'D', '<path d="M4 17c3-1 4-6 7-6s2 4 4 4 2-6 3-9"/>'],
+  ['note', 'Sticky note', 'N', 'Draw a sticky note', '<path d="M4.5 4.5h13v8l-5 5h-8z"/><path d="M17.5 12.5h-5v5"/>'],
+  ['arrow', 'Arrow', 'A', 'Draw an arrow', '<path d="M4.5 17.5 17.5 4.5M10 4.5h7.5V12"/>'],
+  ['rect', 'Rectangle', 'B', 'Draw a rectangle'],
+  ['ellipse', 'Ellipse', 'O', 'Draw an ellipse'],
+  ['line', 'Line', 'L', 'Draw a line'],
+  ['text', 'Text', 'T', 'Draw text'],
+  ['path', 'Pen', 'D', 'Draw with the pen'],
 ];
 const NOTE_COLORS = ['#fde68a', '#fbcfe8', '#bbf7d0', '#bfdbfe', '#ddd6fe', '#fed7aa', '#e5e7eb', '#ffffff'];
 const shapes = () => state.board.shapes ?? [];
 const shapeById = (id) => shapes().find((s) => s.id === id);
 
 // ---------- tools ----------
-TOOLS.forEach(([id, label, key, ic], i) => {
-  registerToolbarItem({ id: `draw.${id}`, order: 310 + i, render: () => toolButton(label, key, ic, state.tool === id, () => setTool(state.tool === id ? 'move' : id)) });
-  registerKey({ key: key.toLowerCase(), label, hint: key, run: () => setTool(state.tool === id ? 'move' : id) });
+TOOLS.forEach(([id, label, key, command, ic], i) => {
+  if (ic) registerToolbarItem({ id: `draw.${id}`, order: 310 + i, render: () => toolButton(label, key, ic, state.tool === id, () => setTool(state.tool === id ? 'move' : id)) });
+  registerKey({ key: key.toLowerCase(), label: command, hint: key, run: () => setTool(state.tool === id ? 'move' : id) });
   registerCanvasTool({ id, down: (e, ctx) => draw(id, e, ctx) });
 });
 
@@ -327,7 +328,6 @@ registerInspectorSection({
 registerInspectorSection({
   id: 'shape.actions', kinds: ['shape'], order: 900,
   render: (s) => section(null,
-    s.type === 'note' ? h('button', { class: 'btn primary full', onclick: () => api('POST', `/api/shapes/${s.id}/send`).then(() => toast('Sent to an agent: see the Agents tab'), (e) => toast(e.message)) }, 'Send to agent') : null,
     h('div', { class: 'btns' },
       h('button', { class: 'btn', onclick: () => exportSvg([s.id], true) }, 'Copy SVG'),
       h('button', { class: 'btn', onclick: () => exportSvg([s.id], false) }, 'Download SVG'),
