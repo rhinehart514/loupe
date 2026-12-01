@@ -14,17 +14,18 @@ export class Stills {
 
   #frame(id) { return this.store.board.frames.find((x) => x.id === id); }
 
-  refresh(f) {
+  // force: take a new still even when the current one looks fresh (after the page reloaded).
+  refresh(f, { force = false } = {}) {
     const s = this.snaps.get(f.id) ?? { v: 0, sizes: {} };
     this.snaps.set(f.id, s);
-    if (s.pending) return s.pending;
+    if (s.pending) return force ? s.pending.then(() => this.refresh(f, { force })) : s.pending;
     const startRev = this.rev;
     s.pending = this.pool.run(async () => {
       const cur = this.#frame(f.id);
       if (!cur) return;
       const url = this.frameUrl(cur);
       const sig = this.sigOf(url, cur);
-      if (s.full && s.sig === sig && s.rev === this.rev) return;
+      if (!force && s.full && s.sig === sig && s.rev === this.rev) return;
       const full = await this.pool.screenshot(cur.id, url, cur, { type: 'jpeg', quality: 72 });
       const sizes = await this.#scale(full, 'image/jpeg');
       Object.assign(s, { sig, rev: startRev, full, type: 'image/jpeg', sizes, v: s.v + 1 });

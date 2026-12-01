@@ -10,6 +10,7 @@ import source from './source.mjs';
 import tokens from './tokens.mjs';
 import variations from './variations.mjs';
 import draw from './draw.mjs';
+import changes from './changes.mjs';
 
 export default [
   board,
@@ -22,4 +23,5 @@ export default [
   tokens,
   variations,
   draw,
+  changes,
 ];
