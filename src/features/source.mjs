@@ -29,7 +29,7 @@ export default {
   mcp({ tool, call, text, z }) {
     tool('loupe_source', {
       title: 'Find the source of an element',
-      description: 'Which file and line render an element in a frame. Reads the element in the running app (own text, classes, attributes, React component chain and JSX call site in dev builds) and ranks matching lines in the repo. Returns up to 5 candidates with a score; `confident` means the top one clearly wins.',
+      description: 'Which file and line render an element in a frame. Reads the element in the running app (own text, classes, attributes, React component chain and JSX call site in dev builds) and ranks matching lines in the repo. Returns up to 5 candidates with a score; `confident` means the top one clearly wins. `owner` is the nearest React component defined in the repo ({ name, file, line }). When the element is a bare container with nothing of its own to match (candidates empty), `nearby` lists located elements inside it ({ selector, tag, text, file, line, snippet }); call again with one of those selectors. `tokens` are the CSS custom properties its styles use ({ prop, name, value, selector, declared, source: { file, line, selector, value } | null }); change one with loupe_set_token.',
       inputSchema: { id: z.string().describe('Frame id'), selector: z.string().describe('CSS selector, e.g. from loupe_inspect or a comment') },
     }, async ({ id, selector }) => text(await call('GET', `/api/source/${id}?${new URLSearchParams({ selector })}`)));
 

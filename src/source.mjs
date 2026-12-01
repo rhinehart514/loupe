@@ -88,8 +88,43 @@ export class SourceIndex {
   //   text:       lines holding its text literal (often a call site passing a prop)
   //   css:        CSS-module rules behind hashed class names
   //   confident:  the top element candidate clearly wins
+  //   owner:      the nearest React component defined in the repo, { name, file, line }, or null
+  //   nearby:     when nothing matches the element itself (a bare container), located elements
+  //               inside it, { selector, tag, text, file, line, snippet }, at most 5
+  //   tokens:     the custom properties it uses, passed through, each with `source`: where it is
+  //               declared in the repo ({ file, line, selector, value }) or null
   locate(info) {
     if (!info) throw new Error('No element info');
+    const files = this.files().filter((f) => !TESTS.test(f));
+    const code = new Map();
+    for (const file of files) {
+      if (STYLE.test(file)) continue;
+      try { const src = this.read(file); if (src) code.set(file, src); } catch { /* unreadable */ }
+    }
+    const own = this.#locate(info, files, code);
+    // Nearby entries are read once; a strong top candidate is worth offering.
+    const nearby = [];
+    if (!own.candidates.length) {
+      const seen = new Set();
+      for (const n of info.nearby ?? []) {
+        if (nearby.length >= 5) break;
+        const r = this.#locate(n, files, code);
+        const [top] = r.candidates;
+        if (!top || !(r.confident || top.score >= 12) || seen.has(`${top.file}:${top.line}`)) continue;
+        seen.add(`${top.file}:${top.line}`);
+        nearby.push({ selector: n.selector, tag: n.tag, text: n.text, file: top.file, line: top.line, snippet: top.snippet });
+      }
+    }
+    let defs = null;
+    const tokens = (info.tokens ?? []).map((t) => {
+      defs ??= this.tokenDefs();
+      const d = defs.has(t.name) ? this.tokenDef(t.name, t.selector ?? '', t.declared) : null;
+      return { ...t, source: d ? { file: d.file, line: d.line, selector: d.selector, value: d.value } : null };
+    });
+    return { ...own, nearby, tokens };
+  }
+
+  #locate(info, files, code) {
     const needles = [];
     const add = (s, weight, kind) => {
       s = String(s ?? '').trim();
@@ -116,12 +151,6 @@ export class SourceIndex {
       const f = this.fileForSite(s.file);
       if (f) siteFiles.set(f, [...(siteFiles.get(f) ?? []), s.line]);
     }
-    const files = this.files().filter((f) => !TESTS.test(f));
-    const code = new Map();
-    for (const file of files) {
-      if (STYLE.test(file)) continue;
-      try { const src = this.read(file); if (src) code.set(file, src); } catch { /* unreadable */ }
-    }
     // The nearest component defined in this repo renders the element (skip Link, Slot and
     // other library components); the ones above it get a smaller nudge.
     const defs = (info.react?.components ?? []).slice(0, 6).map((c) => new RegExp(`(function|const|let|class)\\s+${escapeRe(c)}\\b`));
@@ -129,6 +158,13 @@ export class SourceIndex {
     const inRepo = defs.map((re, i) => ({ re, name: names[i] })).filter(({ re }) => [...code.values()].some((src) => re.test(src))).slice(0, 3);
     const defines = inRepo.map(({ re }, i) => ({ re, bonus: i === 0 ? 5 : 2 }));
     const primary = inRepo[0]?.name;
+    let owner = null;
+    if (primary) {
+      for (const [file, src] of code) {
+        const i = src.split('\n').findIndex((l) => inRepo[0].re.test(l));
+        if (i >= 0) { owner = { name: primary, file, line: i + 1 }; break; }
+      }
+    }
 
     const results = [];
     const textLines = [];
@@ -183,7 +219,7 @@ export class SourceIndex {
         if (i >= 0) css.push({ file, line: i + 1, rule: `.${m.local}`, snippet: lines[i].trim().slice(0, 200) });
       }
     }
-    return { candidates, text, css, confident, components: info.react?.components ?? [] };
+    return { candidates, text, css, confident, components: info.react?.components ?? [], owner };
   }
 
   // Custom-property declarations in the repo's stylesheets: name -> [{ file, line, selector, value }].
