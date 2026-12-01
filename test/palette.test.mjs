@@ -36,13 +36,27 @@ test('⌘F finds a frame by a fuzzy name and goes to it', async () => {
 
 test('⌘P runs an action; notes are listed too; Esc closes', async () => {
   await page.keyboard.press('Meta+p');
-  await page.keyboard.type('edit an');
-  assert.match(await page.locator('.palette-row[aria-selected="true"]').textContent(), /Edit an element/);
+  await page.keyboard.type('hand');
+  assert.match(await page.locator('.palette-row[aria-selected="true"]').textContent(), /Hand/);
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => loupe.state.tool === 'edit');
+  await page.waitForFunction(() => loupe.state.tool === 'hand');
   await page.keyboard.press('Meta+p');
   await page.keyboard.type('cramped');
   assert.match(await page.locator('.palette-row').first().textContent(), /Note.*Cards feel cramped/);
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.palette').count(), 0);
+});
+
+test('⌘P lists the drawing tools that left the toolbar, and runs them', async () => {
+  await page.keyboard.press('Meta+p');
+  await page.keyboard.type('draw a rect');
+  const row = page.locator('.palette-row[aria-selected="true"]');
+  assert.match(await row.textContent(), /Draw a rectangle/);
+  assert.equal(await row.locator('kbd').textContent(), 'B');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => loupe.state.tool === 'rect');
+  await page.keyboard.press('Meta+p');
+  const all = await page.locator('.palette-row').allTextContents();
+  for (const label of ['Draw an ellipse', 'Draw a line', 'Draw text', 'Draw with the pen']) assert.ok(all.some((r) => r.includes(label)), label);
+  await page.keyboard.press('Escape');
 });

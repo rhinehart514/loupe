@@ -17,8 +17,6 @@ const ACTIONS = () => [
   ['Move', 'V', () => setTool('move')],
   ['Hand', 'H', () => setTool('hand')],
   ['Use frames live', 'I', () => setTool('interact')],
-  ['Comment', 'C', () => setTool('comment')],
-  ['Edit an element in its source', 'E', () => setTool('edit')],
   [state.rec ? 'Stop recording' : 'Record a flow from the selected frame', 'R', () => (state.rec ? stopRecording() : startRecording(state.sel)), () => state.rec || frameSel()],
   ['Play flow', 'P', () => playFlow(state.sel), frameSel],
   ['New frame', 'F', () => addFrame()],

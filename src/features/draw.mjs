@@ -1,7 +1,7 @@
 // Drawing on the canvas: rectangles, ellipses, lines, arrows, text, sticky notes and pen paths.
-// They're annotations around the product (callouts, sketches, notes to agents), never a second
+// They're annotations around the product (callouts, sketches, notes), never a second
 // picture of it: frames stay the real app. Shapes live in board.shapes, move and undo like
-// frames, export as SVG, and a note can be sent to an agent.
+// frames, and export as SVG.
 import { id as newId } from '../store.mjs';
 
 export const TYPES = ['rect', 'ellipse', 'line', 'arrow', 'text', 'note', 'path'];
@@ -95,7 +95,7 @@ export default {
   name: 'draw',
   kinds: { shapes: { undoable: true } },
 
-  server({ route, store, edit, jobs }) {
+  server({ route, store, edit }) {
     route('POST', '/api/shapes', ({ body, req }) => {
       const list = Array.isArray(body.shapes) ? body.shapes : [body];
       if (!list.length) throw new Error('shapes is empty');
@@ -110,18 +110,6 @@ export default {
       const ids = new Set((url.searchParams.get('ids') ?? '').split(',').filter(Boolean));
       const list = store.board.shapes.filter((s) => !ids.size || ids.has(s.id));
       return { __raw: Buffer.from(toSvg(list)), type: 'image/svg+xml' };
-    });
-
-    // A sticky note as a request to an agent, with the frame it sits on or next to.
-    route('POST', '/api/shapes/:id/send', ({ params }) => {
-      const s = store.board.shapes.find((x) => x.id === params.id);
-      if (!s) throw new Error(`No shape ${params.id}`);
-      if (!String(s.text ?? '').trim()) throw new Error('The note is empty');
-      const cx = s.x + s.width / 2;
-      const cy = s.y + s.height / 2;
-      const dist = (f) => Math.hypot(Math.max(f.x - cx, 0, cx - (f.x + f.width)), Math.max(f.y - cy, 0, cy - (f.y + f.height)));
-      const frame = [...store.board.frames].sort((a, b) => dist(a) - dist(b))[0];
-      return jobs.start({ kind: 'ask', frameId: frame && dist(frame) < 600 ? frame.id : undefined, text: s.text });
     });
   },
 
