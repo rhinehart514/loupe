@@ -84,6 +84,18 @@ test('finds the source line of an element (read-only: the root here is the real 
   assert.match(r.candidates[0].snippet, /<h1>Profile<\/h1>/);
 });
 
+test('agents pin a note to an element, and can resolve and reopen it', async () => {
+  const c = JSON.parse(t(await callTool('loupe_add_frame_note', { frameId: prof.id, selector: 'h1', text: 'Heading reads as a label, not a title.' })));
+  assert.equal(c.element.tag, 'h1');
+  assert.equal(c.selector, 'h1');
+  assert.equal(c.status, 'open');
+  assert.equal(JSON.parse(t(await callTool('loupe_reply', { id: c.id, text: 'Bumped to 32px.', resolve: true }))).status, 'resolved');
+  const back = JSON.parse(t(await callTool('loupe_reply', { id: c.id, text: 'Still small on mobile.', reopen: true })));
+  assert.equal(back.status, 'open');
+  assert.equal(back.replies.length, 2);
+  await assert.rejects(callTool('loupe_add_frame_note', { frameId: prof.id, selector: '.nope', text: 'x' }), /No element matches \.nope/);
+});
+
 test('inspect, check and act see the live page', async () => {
   const outline = t(await callTool('loupe_inspect', { id: prof.id }));
   assert.match(outline, /Profile/);

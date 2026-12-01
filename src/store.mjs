@@ -461,11 +461,12 @@ export class Store extends EventEmitter {
     return comment;
   }
 
-  reply(commentId, { text, author = 'agent', resolve = false }) {
+  reply(commentId, { text, author = 'agent', resolve = false, reopen = false }) {
     const c = this.board.comments.find((x) => x.id === commentId);
     if (!c) throw new Error(`No comment ${commentId}`);
     if (text) c.replies.push({ author, text, at: new Date().toISOString() });
     if (resolve) c.status = 'resolved';
+    else if (reopen) c.status = 'open';
     return c;
   }
 

@@ -2,7 +2,7 @@
 export default {
   name: 'board',
 
-  server({ route, store, stills, pool, edit, snapshot, startTarget, checkTargets }) {
+  server({ route, store, stills, pool, frameUrl, edit, snapshot, startTarget, checkTargets }) {
     route('GET', '/api/board', () => snapshot());
 
     route('POST', '/api/frames', ({ body, req }) => edit(req, 'Add frame', () => {
@@ -38,7 +38,23 @@ export default {
       return { items: out };
     }));
 
-    route('POST', '/api/comments', ({ body, req }) => edit(req, 'Comment', () => store.addComment(body)));
+    route('POST', '/api/comments', async ({ body, req }) => {
+      // A comment on an element by selector (agents): read the element where it renders, so the
+      // pin lands on it and the note carries what it's about, like one you click on the canvas.
+      if (body.selector && !body.element) {
+        const f = store.frame(body.frameId);
+        const { page } = await pool.page(f.id, frameUrl(f), f);
+        const el = await page.evaluate((sel) => {
+          const e = document.querySelector(sel);
+          if (!e) return null;
+          const r = e.getBoundingClientRect();
+          return { tag: e.tagName.toLowerCase(), text: (e.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 140), classes: String(e.getAttribute('class') ?? '').slice(0, 160), rect: { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) } };
+        }, body.selector);
+        if (!el) throw new Error(`No element matches ${body.selector} in ${f.name}`);
+        body = { ...body, element: el, dx: body.dx ?? el.rect.x + Math.min(el.rect.width, 24), dy: body.dy ?? el.rect.y + Math.min(el.rect.height / 2, 12) };
+      }
+      return edit(req, 'Comment', () => store.addComment(body));
+    });
     route('POST', '/api/comments/:id/reply', ({ params, body, req }) => edit(req, 'Reply', () => store.reply(params.id, body)));
 
     route('GET', '/api/targets', () => snapshot().targets);
@@ -137,9 +153,9 @@ export default {
 
     tool('loupe_reply', {
       title: 'Reply to a comment',
-      description: 'Reply on a comment thread; set resolve=true once the change is in the code and visible in the frame.',
-      inputSchema: { id: z.string(), text: z.string().optional(), resolve: z.boolean().optional() },
-    }, async ({ id, text: t, resolve }) => text(await call('POST', `/api/comments/${id}/reply`, { text: t, resolve, author: 'agent' })));
+      description: 'Reply on a comment thread; set resolve=true once the change is in the code and visible in the frame, or reopen=true if it isn\'t fixed after all.',
+      inputSchema: { id: z.string(), text: z.string().optional(), resolve: z.boolean().optional(), reopen: z.boolean().optional() },
+    }, async ({ id, text: t, resolve, reopen }) => text(await call('POST', `/api/comments/${id}/reply`, { text: t, resolve, reopen, author: 'agent' })));
 
     tool('loupe_add_target', {
       title: 'Add a target',
@@ -148,9 +164,9 @@ export default {
     }, async (a) => text(await call('POST', '/api/targets', a)));
 
     tool('loupe_add_frame_note', {
-      title: 'Leave a note on a frame',
-      description: 'Pin an agent note to a frame (optionally at a point), e.g. findings from a review. Shows as a dark pin on the canvas.',
-      inputSchema: { frameId: z.string(), text: z.string(), dx: z.number().optional(), dy: z.number().optional() },
+      title: 'Leave a note on a frame or element',
+      description: 'Pin an agent note to a frame, e.g. findings from a review. With a selector it pins to that element (like a human comment: it carries the element and opens a thread); otherwise at a point (dx, dy). Shows as a dark pin on the canvas.',
+      inputSchema: { frameId: z.string(), text: z.string(), selector: z.string().optional(), dx: z.number().optional(), dy: z.number().optional() },
     }, async (a) => text(await call('POST', '/api/comments', { ...a, author: 'agent' })));
   },
 };
