@@ -260,6 +260,20 @@
   // A bad selector throws, so agents see why (page.evaluate passes the error on).
   window.__loupeSource = (sel) => sourceInfo(typeof sel === 'string' ? document.querySelector(sel) : sel);
 
+  // A framework's error overlay on screen (Next.js, Vite): its message, or null. Headless
+  // pages behind stills call it too, so a broken frame is marked even when it isn't live.
+  window.__loupeOverlayError = () => {
+    const text = (el) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 500) || null;
+    const vite = document.querySelector('vite-error-overlay')?.shadowRoot;
+    if (vite) return text(vite.querySelector('.message-body') ?? vite.querySelector('.message')) ?? 'Vite error overlay';
+    for (const portal of document.querySelectorAll('nextjs-portal')) {
+      const root = portal.shadowRoot;
+      const dialog = root?.querySelector('[data-nextjs-dialog]');
+      if (dialog) return text(root.querySelector('#nextjs__container_errors_desc, .nextjs__container_errors_desc')) ?? text(dialog);
+    }
+    return null;
+  };
+
   if (window.parent === window || window.__loupeLoaded) return;
   window.__loupeLoaded = true;
 
@@ -613,4 +627,20 @@
   addEventListener('mouseleave', () => picking() && highlight(null));
   send({ type: 'hello', path: here(), title: document.title });
   lastPath = here();
+
+  // ---------- broken frames ----------
+  // The canvas marks a frame broken while its page reports one of these, and clears it when
+  // the page loads again (hello) without one.
+  const status = performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0;
+  if (status >= 400) send({ type: 'frame-error', error: { source: 'status', message: `The page answered HTTP ${status}` } });
+  const thrown = (message, err) => send({ type: 'frame-error', error: { source: 'page', message: String(message).slice(0, 500), stack: String(err?.stack ?? '').slice(0, 2000) } });
+  addEventListener('error', (e) => { if (e.error || e.message) thrown(e.error?.message ?? e.message, e.error); });
+  addEventListener('unhandledrejection', (e) => thrown(`Unhandled rejection: ${e.reason?.message ?? e.reason}`, e.reason));
+  let overlay = null;
+  setInterval(() => {
+    const now = window.__loupeOverlayError();
+    if (now === overlay) return;
+    overlay = now;
+    send(now ? { type: 'frame-error', error: { source: 'overlay', message: now } } : { type: 'frame-error', error: null, source: 'overlay' });
+  }, 1500);
 })();

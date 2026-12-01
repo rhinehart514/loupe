@@ -17,6 +17,8 @@
   --ok: #30a46c;
   --frame-bg: #ffffff;
   --edge: #8a8a8a;
+  --agent: #191919;
+  --on-agent: #ffffff;
   --shadow-float: 0 1px 2px rgba(0, 0, 0, 0.06), 0 6px 24px rgba(0, 0, 0, 0.08);
   --shadow-frame: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.04);
   --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -43,6 +45,8 @@
     --accent-soft: rgba(77, 130, 255, 0.16);
     --frame-bg: #ffffff;
     --edge: #7a7a7a;
+    --agent: #ededed;
+    --on-agent: #191919;
     --shadow-float: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 28px rgba(0, 0, 0, 0.45);
     --shadow-frame: 0 0 0 1px rgba(255, 255, 255, 0.06);
     color-scheme: dark;
@@ -263,8 +267,9 @@ code.install { font: 10.5px/15px var(--mono); color: var(--muted); background: v
 .jerror { margin: 2px 0 0 15px; color: var(--record); font-size: 11.5px; line-height: 16px; user-select: text; }
 .job .link { justify-self: start; margin-left: 15px; font-size: 11.5px; }
 @keyframes pulse { 50% { opacity: 0.35; } }
-.label .tag.agent { background: #191919; }
-@media (prefers-color-scheme: dark) { .label .tag.agent { background: #ededed; color: #191919; } }
+/* Working is a pulse, not a color. */
+.label .tag.agent { background: var(--agent); color: var(--on-agent); display: inline-flex; align-items: center; gap: 4px; }
+.label .tag.agent::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: pulse 1.2s ease-in-out infinite; }
 
 /* ---------- canvas ---------- */
 #canvas {
@@ -353,7 +358,7 @@ code.install { font: 10.5px/15px var(--mono); color: var(--muted); background: v
   display: grid; place-items: center; box-shadow: 0 0 0 2px #fff, 0 2px 8px rgba(0,0,0,.2);
   z-index: 5;
 }
-.pin.agent { background: #191919; }
+.pin.agent { background: var(--agent); color: var(--on-agent); }
 .pin.resolved { background: var(--faint); }
 .pin:hover { filter: brightness(1.08); }
 
@@ -528,7 +533,7 @@ details.more[open] > summary { margin-bottom: 2px; }
 .citem > .link { justify-self: start; margin: -4px 0 6px 8px; font-size: 11.5px; }
 .citem .meta { align-items: center; }
 .citem.unread.resolved { opacity: 1; }
-.udot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
+.udot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
 .cwork { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11.5px; min-width: 0; }
 .cwork .jdot { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
 .cwork span:last-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -547,7 +552,7 @@ details.more[open] > summary { margin-bottom: 2px; }
 .cfiles li { font: 11px/16px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cdiff { margin: 0; max-height: 220px; overflow: auto; font: 10.5px/15px var(--mono); background: var(--panel-2); border-radius: 6px; padding: 6px 8px; white-space: pre; user-select: text; tab-size: 2; }
 .pop > .link { justify-self: start; font-size: 11.5px; }
-.pin.unread::after { content: ''; position: absolute; right: -2px; top: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--panel); }
+.pin.unread::after { content: ''; position: absolute; right: -2px; top: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--panel); }
 .pin.resolved.unread { background: var(--ok); }
 .toast .link { color: #fff; text-decoration: underline; }
 /* ---------- live use: pending frames (made while you use a frame live) ---------- */
@@ -559,3 +564,19 @@ details.more[open] > summary { margin-bottom: 2px; }
 }
 .label .keep:hover { filter: brightness(1.08); }
 .label .keep:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- frame signals (ui/features/signals.js) ----------
+   Blue is you (selection), a pulse is something working, green is done or changed, red is broken. */
+.toast .dot.ok { background: var(--ok); }
+.frame .body.broken { box-shadow: 0 0 0 calc(2px / var(--z)) var(--record); }
+.frame .body.changed { box-shadow: 0 0 0 calc(3px / var(--z)) var(--ok); animation: changed 900ms ease-out 100ms forwards; }
+@keyframes changed { to { box-shadow: 0 0 0 calc(3px / var(--z)) transparent; } }
+.frame .before { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; background: #fff; pointer-events: none; z-index: 1; -webkit-user-drag: none; }
+.label .tag.err { border: 0; font-family: inherit; cursor: pointer; }
+.label .tag.err:hover { filter: brightness(1.08); }
+.label .tag.err:focus-visible { outline: 2px solid var(--record); outline-offset: 2px; }
+.label .tag.before { background: var(--ok); }
+.errhead b { color: var(--record); font-family: var(--font); }
+.errmsg { margin: 0; font: 11.5px/16px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; max-height: 128px; overflow: auto; }
+.errpanel .cdiff { margin-top: 6px; }
+.errpanel .ask .hint { display: none; }

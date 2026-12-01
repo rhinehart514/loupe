@@ -71,10 +71,11 @@ export default {
   mcp({ tool, call, text, z, schemas }) {
     tool('loupe_board', {
       title: 'Read the board',
-      description: 'Frames (with path, target, size, flow), edges, open comments and references currently on the canvas, plus the dev-server targets.',
+      description: 'Frames (with path, target, size, flow, and what\'s wrong when a frame is broken), edges, open comments and references currently on the canvas, plus the dev-server targets. loupe_signals has the full error and the file it points at.',
       inputSchema: {},
     }, async () => {
       const { board, targets, project } = await call('GET', '/api/board');
+      const { errors } = await call('GET', '/api/signals');
       const open = board.comments.filter((c) => c.status === 'open');
       return text({
         project,
@@ -82,7 +83,7 @@ export default {
         flows: [...new Set(board.frames.map((f) => f.group))].map((g) => ({
           flow: g,
           frames: board.frames.filter((f) => f.group === g).sort((a, b) => a.y - b.y || a.x - b.x)
-            .map(({ id, name, path, target, width, height, note }) => ({ id, name, path, target, size: `${width}x${height}`, note, openComments: open.filter((c) => c.frameId === id).length })),
+            .map(({ id, name, path, target, width, height, note }) => ({ id, name, path, target, size: `${width}x${height}`, note, openComments: open.filter((c) => c.frameId === id).length, ...(errors[id] ? { broken: errors[id].message } : {}) })),
         })),
         edges: board.edges.map(({ id, from, to, label }) => ({ id, from, to, label })),
         refs: board.refs.map(({ id, caption, source, group }) => ({ id, caption, source, flow: group })),

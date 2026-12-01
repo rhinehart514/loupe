@@ -12,6 +12,7 @@ import variations from './variations.mjs';
 import draw from './draw.mjs';
 import changes from './changes.mjs';
 import devserver from './devserver.mjs';
+import signals from './signals.mjs';
 
 export default [
   board,
@@ -26,4 +27,5 @@ export default [
   draw,
   changes,
   devserver,
+  signals,
 ];

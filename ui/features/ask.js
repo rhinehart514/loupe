@@ -13,10 +13,15 @@ const drafts = new Map(); // where -> { text, count }: survives re-renders
 
 const about = (el, selector) => `About the <${el.tag}>${el.text ? ` "${el.text.slice(0, 80)}"` : ''} (selector ${selector}).`;
 
-// target: { frame, element?, selector?, path?, point? }. Returns the box.
-export function askBox(target, { onDone } = {}) {
-  const key = target.selector ? `${target.frame.id} ${target.selector}` : target.frame.id;
-  const d = drafts.get(key) ?? { text: '', count: 1 };
+// target: { frame, element?, selector?, path?, point? }. Returns the box. text: what the box
+// starts with when there's no draft (a broken frame's "Fix this error").
+export function askBox(target, { onDone, text = '' } = {}) {
+  // A box that starts filled keeps its own draft, so its text never lands in the plain box.
+  const key = `${target.selector ? `${target.frame.id} ${target.selector}` : target.frame.id}${text ? ' filled' : ''}`;
+  const d = drafts.get(key) ?? { text, count: 1, filled: text };
+  // Untouched, it follows what it's filled with (the error changed).
+  if (d.text === d.filled) d.text = text;
+  d.filled = text;
   drafts.set(key, d);
   let busy = false;
   const onElement = !!target.element;

@@ -128,8 +128,8 @@ export default {
 | `route(method, '/api/x/:id', fn)` | `fn({ params, body, url, req, res })` returns JSON, or `{ __raw: buffer, type, cache? }` |
 | `edit(req, label, fn)` | run a mutation as one commit; an undo step when a person made it |
 | `store` | `board`, `frame(id)`, `find(id)`, `addFrame`, `addRef`, `addComment`, `link`, `update`, `remove`, `commit()`, `transact()`, `applyOps()` |
-| `pool` | warm pages: `page`, `screenshot`, `inspect`, `check`, `act`, `downscale` |
-| `stills` | `refresh(frame)`, `seed(frame, png)`, `forget(id)` |
+| `pool` | warm pages: `page`, `screenshot`, `inspect`, `check`, `act`, `downscale`, `pixelDiff`, `health` (is the page broken right now) |
+| `stills` | `refresh(frame)`, `seed(frame, png)`, `forget(id)`; push to `onShot` (`(frame, still, before) => {}` after each new still) and `onCodeChange` to react to them |
 | `jobs`, `runtime`, `root`, `project`, `uiOrigin` | the job runner, targets (`name -> { url, proxyUrl, up }`), repo root |
 | `frameUrl(frame)`, `onFrameUrl((frame, url, target) => url)` | where headless pages load a frame; rewrite it (per-frame origins, drafts) |
 | `onApi(({ req, url }) => {})` | sees every `/api/` request before it's routed (e.g. which edits the canvas made) |

@@ -245,7 +245,7 @@ function notify() {
     if (lastStatus.get(j.id) !== 'running' || j.status === 'running') continue;
     const c = j.commentId && commentById(j.commentId);
     const what = `${j.title}: ${j.status}`;
-    toast(c ? [`${what} — `, h('button', { class: 'link', onclick: () => showThread(c) }, 'Show')] : what);
+    toast(c ? [`${what} — `, h('button', { class: 'link', onclick: () => showThread(c) }, 'Show')] : what, j.status === 'done' ? 'ok' : j.status === 'failed' ? 'err' : null);
   }
   lastStatus = new Map(jobs().map((j) => [j.id, j.status]));
 }

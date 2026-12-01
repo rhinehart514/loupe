@@ -74,9 +74,17 @@ export class PagePool {
       const b = await this.#browser();
       const ctx = await b.newContext({ viewport: { width: frame.width, height: frame.height }, deviceScaleFactor: 1, ...(frame.scheme ? { colorScheme: frame.scheme } : {}) });
       const page = await ctx.newPage();
-      e = { sig, page, ctx, errors: [], used: Date.now(), ready: null };
+      e = { sig, page, ctx, errors: [], thrown: [], status: 0, loadedAt: 0, used: Date.now(), ready: null };
       page.on('console', (m) => { if (m.type() === 'error') e.errors.push(m.text().slice(0, 300)); });
-      page.on('pageerror', (err) => e.errors.push(String(err.message).slice(0, 300)));
+      page.on('pageerror', (err) => {
+        e.errors.push(String(err.message).slice(0, 300));
+        e.thrown.push({ message: String(err.message).slice(0, 500), stack: String(err.stack ?? '').slice(0, 2000), at: Date.now() });
+      });
+      // Each load of the document starts over: its status, and what it has thrown since.
+      page.on('response', (r) => {
+        if (r.frame() !== page.mainFrame() || !r.request().isNavigationRequest()) return;
+        Object.assign(e, { status: r.status(), loadedAt: Date.now(), thrown: [] });
+      });
       this.entries.set(frameId, e);
       e.ready = (async () => {
         await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -172,8 +180,24 @@ export class PagePool {
   async check(frameId, url, frame) {
     const e = await this.page(frameId, url, frame);
     const issues = await e.page.evaluate(CHECK);
+    const broken = await this.health(frameId);
+    if (broken) issues.unshift({ kind: 'broken', detail: broken.message, ...(broken.stack ? { stack: broken.stack } : {}) });
     for (const err of e.errors.slice(-10)) issues.push({ kind: 'console-error', detail: err });
     return issues;
+  }
+
+  // Is this frame's warm page broken right now? A framework error overlay, an error status,
+  // or something it threw since it loaded and since the last code change. Null when fine or
+  // when there's no warm page for it.
+  async health(frameId) {
+    const e = this.entries.get(frameId);
+    if (!e) return null;
+    const overlay = await e.page.evaluate(() => window.__loupeOverlayError?.() ?? null).catch(() => null);
+    if (overlay) return { source: 'overlay', message: overlay };
+    if (e.status >= 400) return { source: 'status', message: `The page answered HTTP ${e.status}` };
+    const since = Math.max(e.loadedAt, this.lastChange);
+    const t = e.thrown.filter((x) => x.at >= since).at(-1);
+    return t ? { source: 'page', message: t.message, stack: t.stack } : null;
   }
 
   // Perform steps on the frame's warm page (which then no longer matches the frame's state,

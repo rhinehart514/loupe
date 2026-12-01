@@ -1,7 +1,8 @@
 import { $, h } from './dom.js';
 
-export function toast(text, rec = false) {
-  const el = h('div', { class: 'toast' }, rec ? h('span', { class: 'dot' }) : null, text);
+// dot: 'ok' (done), 'err' (failed or broken), or none.
+export function toast(text, dot = null) {
+  const el = h('div', { class: 'toast' }, dot ? h('span', { class: `dot ${dot}` }) : null, text);
   $('#toasts').append(el);
   setTimeout(() => el.remove(), 3200);
 }

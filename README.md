@@ -15,6 +15,7 @@ A design canvas like pen.dev, except every frame is your running product. There 
 - **Agents from the canvas**: *Ask agent* on an element or a frame, or *Fix with agent* on any note. A headless Claude Code agent runs in your repo with Loupe, Mobbin and 21st.dev connected. Frames hot-reload as it edits.
 - **Every answer lands in a note**: asking about a frame pins a note to it, and when the agent finishes its answer (or error) is in that note's thread, which stays on the canvas marked unread until you open it. A toast says when it's done, with *Show*. The *Notes* tab lists notes with their running agent, filtered *Open*, *Running* or *Done*; runs without a note (Mobbin, 21st.dev, variations) are rows there too.
 - **Review and revert an agent's changes**: an agent that can edit code (fix, ask, *Use this in the frame*) records exactly what it changed in your git checkout, untracked files included, as `<board>/patches/<job>.patch`. The thread shows *Changed N files* (expand for names, then the diff), *Keep*, and *Revert*, which undoes just that patch, or changes nothing and says why if the files moved on. The patch includes any edits you made to the repo while it ran. *Continue in terminal* copies `cd <repo> && claude --resume <session>` to pick up the agent's session.
+- **Broken and changed frames**: a frame whose page throws, answers an error status, shows a framework error overlay (Next.js, Vite) or whose dev server is down gets a red outline and an *Error* tag. The tag opens what broke, the repo file and line its stack points at, and the Ask box already filled in to fix it. It clears by itself once the page stops failing; after a code change, broken frames reload to check. A still that a code change visibly changed flashes green; hold `\` over it to see it as it was before. `Tab` goes to the next thing that needs you: broken frames, then unread answers, then frames waiting for *Keep*. Agents get the same from `loupe_signals`, `loupe_compare`, `loupe_board` and `loupe_check`.
 - **Undo everything you do** (`⌘Z`, `⇧⌘Z`): moves, resizes, renames, deletes. Agent edits stay out of your history.
 - **The board** is plain JSON at `<repo>/.loupe/board.json`. You can diff it, commit it, and agents can edit it.
 
@@ -44,7 +45,7 @@ Requires Node 24+ and a Chromium for the warm pages behind stills and agent tool
 claude mcp add loupe -s user -- node /path/to/loupe/bin/loupe-mcp.mjs   # LOUPE_URL defaults to http://localhost:4400
 ```
 
-Tools: `loupe_board`, `loupe_add_frames`, `loupe_update`, `loupe_remove`, `loupe_link`, `loupe_comments`, `loupe_reply`, `loupe_add_refs`, `loupe_add_target`, `loupe_add_frame_note`, `loupe_view_image`, `loupe_inspect`, `loupe_check`, `loupe_act`, `loupe_screenshot`, `loupe_source`, `loupe_edit_source`, `loupe_tokens`, `loupe_set_token`, `loupe_variations`, `loupe_use_variation`, `loupe_discard_variations`, `loupe_draw`, `loupe_jobs`, `loupe_revert_job`, `loupe_restart_target`, `loupe_switch_product`.
+Tools: `loupe_board`, `loupe_add_frames`, `loupe_update`, `loupe_remove`, `loupe_link`, `loupe_comments`, `loupe_reply`, `loupe_add_refs`, `loupe_add_target`, `loupe_add_frame_note`, `loupe_view_image`, `loupe_inspect`, `loupe_check`, `loupe_act`, `loupe_screenshot`, `loupe_source`, `loupe_edit_source`, `loupe_tokens`, `loupe_set_token`, `loupe_variations`, `loupe_use_variation`, `loupe_discard_variations`, `loupe_draw`, `loupe_jobs`, `loupe_revert_job`, `loupe_restart_target`, `loupe_switch_product`, `loupe_signals`, `loupe_compare`.
 
 ## Keys
 
@@ -64,6 +65,8 @@ Tools: `loupe_board`, `loupe_add_frames`, `loupe_update`, `loupe_remove`, `loupe
 | `⌘F` | Find frames and notes |
 | `⌘S` | Capture the state of the frame you're using live |
 | `P` | Play the selected frame's flow |
+| `Tab` / `⇧Tab` | Next / previous thing that needs you: broken frames, unread answers, frames to keep |
+| Hold `\` | Show the frame under the pointer as it was before the last code change that changed it |
 | `F` | New frame |
 | `⌘D` | Variant of the selected frame |
 | `⇧1` / `⇧2` | Zoom to fit / to selection |

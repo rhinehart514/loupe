@@ -10,6 +10,8 @@ export class Stills {
     this.snaps = new Map(); // frameId -> { sig, rev, full, type, sizes: {320, 960}, v, pending }
     this.rev = 0;
     this.interest = new Set();
+    this.onShot = []; // (frame, still, before) after a new still lands; before is the one it replaced
+    this.onCodeChange = [];
   }
 
   #frame(id) { return this.store.board.frames.find((x) => x.id === id); }
@@ -28,8 +30,12 @@ export class Stills {
       if (!force && s.full && s.sig === sig && s.rev === this.rev) return;
       const full = await this.pool.screenshot(cur.id, url, cur, { type: 'jpeg', quality: 72 });
       const sizes = await this.#scale(full, 'image/jpeg');
+      const before = { sig: s.sig, rev: s.rev, full: s.full, sizes: s.sizes };
       Object.assign(s, { sig, rev: startRev, full, type: 'image/jpeg', sizes, v: s.v + 1 });
       this.sendEvent('snap', { id: cur.id, v: s.v });
+      for (const fn of this.onShot) {
+        try { await fn(cur, s, before); } catch (e) { console.error('still hook', e); }
+      }
     }).catch(() => {}).finally(() => { s.pending = null; });
     return s.pending;
   }
@@ -53,6 +59,9 @@ export class Stills {
   // Code changed: stills the canvas is showing get refreshed first.
   codeChanged() {
     this.rev += 1;
+    for (const fn of this.onCodeChange) {
+      try { fn(); } catch (e) { console.error('code change hook', e); }
+    }
     for (const id of this.interest) {
       const f = this.#frame(id);
       if (f && this.snaps.get(id)?.full) this.refresh(f);
