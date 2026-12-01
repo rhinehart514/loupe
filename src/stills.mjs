@@ -69,7 +69,10 @@ export class Stills {
     return { buf: s.full, type: s.type ?? 'image/jpeg' };
   }
 
-  async get(id, w) {
+  // With wait false, a still that doesn't exist yet returns null at once (rendering starts;
+  // a 'snap' event follows). The canvas uses that so pending stills never hold one of the
+  // browser's six connections to this host.
+  async get(id, w, { wait = true } = {}) {
     const f = this.store.frame(id);
     const s = this.snaps.get(f.id);
     if (s?.full) {
@@ -77,6 +80,7 @@ export class Stills {
       if (!fresh) this.refresh(f); // stale-while-revalidate
       return this.#pick(s, w);
     }
+    if (!wait) { this.refresh(f); return null; }
     await this.refresh(f);
     const now = this.snaps.get(f.id);
     if (!now?.full) throw new Error('Snapshot failed');

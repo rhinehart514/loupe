@@ -89,6 +89,7 @@ export class Store extends EventEmitter {
     fs.writeFileSync(tmp, text);
     fs.renameSync(tmp, this.file);
     this.lastWritten = text;
+    this.seen = this.#stat();
   }
 
   // Reference images stay on disk after a delete so undo can bring them back. Anything
@@ -100,33 +101,44 @@ export class Store extends EventEmitter {
     } catch { /* no refs dir */ }
   }
 
+  // fs.watch is fast but macOS drops events under load, so a stat poll backs it up.
+  // Both land in #reload, which ignores text it has already seen.
   #watch() {
     let timer;
+    const soon = () => { clearTimeout(timer); timer = setTimeout(() => this.#reload(), 60); };
     try {
-      this.watcher = fs.watch(this.dir, (_, name) => {
-        if (name !== 'board.json') return;
-        clearTimeout(timer);
-        timer = setTimeout(() => {
-          let text;
-          try { text = fs.readFileSync(this.file, 'utf8'); } catch { return; }
-          if (text === this.lastWritten) return;
-          const next = this.#read();
-          if (!next) return; // mid-edit or invalid JSON: keep the last good board
-          this.board = next;
-          this.lastWritten = text;
-          this.version += 1;
-          this.undoStack = [];
-          this.redoStack = [];
-          this.#snapshotShadow();
-          this.emit('snapshot', { version: this.version });
-          this.emit('change', this.board);
-        }, 60);
-      });
+      this.watcher = fs.watch(this.dir, (_, name) => { if (name === 'board.json') soon(); });
+      this.watcher.unref?.();
     } catch { /* dir vanished */ }
-    this.watcher?.unref?.();
+    this.seen = this.#stat();
+    this.poll = setInterval(() => { if (this.#stat() !== this.seen) soon(); }, 400);
+    this.poll.unref?.();
   }
 
-  close() { this.watcher?.close(); }
+  // What the file looked like when we last wrote or read it. Taken synchronously, so an
+  // edit made the moment the store opens still counts as a change.
+  #stat() {
+    try { const st = fs.statSync(this.file); return `${st.mtimeMs}:${st.size}`; } catch { return ''; }
+  }
+
+  #reload() {
+    let text;
+    try { text = fs.readFileSync(this.file, 'utf8'); } catch { return; }
+    this.seen = this.#stat();
+    if (text === this.lastWritten) return;
+    const next = this.#read();
+    if (!next) return; // mid-edit or invalid JSON: keep the last good board
+    this.board = next;
+    this.lastWritten = text;
+    this.version += 1;
+    this.undoStack = [];
+    this.redoStack = [];
+    this.#snapshotShadow();
+    this.emit('snapshot', { version: this.version });
+    this.emit('change', this.board);
+  }
+
+  close() { this.watcher?.close(); clearInterval(this.poll); }
 
   // ---------- ops ----------
   #snapshotShadow() {
@@ -227,6 +239,7 @@ export class Store extends EventEmitter {
     this.undoStack.push({ ops: fwd, inverse: inv, label, at: Date.now() });
     if (this.undoStack.length > UNDO_MAX) this.undoStack.shift();
     this.redoStack = [];
+    this.emit('history', this.history());
   }
 
   // Apply ops to the board (used by undo/redo and batch edits). Validates nothing beyond ids.
@@ -258,6 +271,7 @@ export class Store extends EventEmitter {
     this.applyOps(entry[side]);
     this.commit();
     to.push(entry);
+    this.emit('history', this.history());
     return { ok: true, label: entry.label, canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0 };
   }
 

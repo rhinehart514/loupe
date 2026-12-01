@@ -1,5 +1,5 @@
 // Frames and references on the canvas: keyed DOM records, live iframes, stills, lanes.
-import { h, fill, world, $ } from './dom.js';
+import { h, fill, world, $, dropIframe } from './dom.js';
 import { state, on, api, frameById, refById, runningJobs, srcFor, originFor } from './state.js';
 import { registry } from './registry.js';
 
@@ -17,7 +17,8 @@ export function stillWidth(f) {
   const px = f.width * state.view.z * (window.devicePixelRatio || 1);
   return STILL_SIZES.find((w) => w < f.width && w >= px * 0.9) ?? 'full';
 }
-const stillUrl = (f, w) => `/api/snap/${f.id}?v=${state.snaps[f.id] ?? 0}&k=${hashKey(f)}${w === 'full' ? '' : `&w=${w}`}`;
+// async=1: a still that isn't rendered yet answers 204 at once; the 'snap' event brings it.
+const stillUrl = (f, w) => `/api/snap/${f.id}?async=1&v=${state.snaps[f.id] ?? 0}&k=${hashKey(f)}${w === 'full' ? '' : `&w=${w}`}`;
 
 // Point the still at the right size. Only called when the view settles, so zooming never
 // swaps dozens of images mid-gesture.
@@ -33,7 +34,8 @@ export function updateStill(f, rec = els.get(f.id)) {
   const img = new Image();
   img.decoding = 'async';
   img.src = url;
-  img.decode().then(() => { if (rec.stillUrl === url) rec.still.src = url; }).catch(() => {});
+  // decode() can reject under load; swap anyway (worst case, a brief flash).
+  img.decode().catch(() => {}).then(() => { if (rec.stillUrl === url) rec.still.src = url; });
 }
 
 // ---------- live iframes ----------
@@ -96,7 +98,7 @@ export function setLive(f, on) {
     rec.body.insertBefore(rec.iframe, rec.shield);
     loadFrame(f, rec);
   } else if (!on && rec.iframe) {
-    rec.iframe.remove();
+    dropIframe(rec.iframe);
     rec.iframe = null;
     rec.ready = false;
     clearTimeout(rec.readyTimer);
@@ -197,6 +199,7 @@ function removeEl(id) {
   const rec = els.get(id);
   if (!rec) return;
   clearTimeout(rec.readyTimer);
+  if (rec.iframe) { dropIframe(rec.iframe); rec.iframe = null; }
   rec.root.remove();
   els.delete(id);
 }

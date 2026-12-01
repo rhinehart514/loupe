@@ -68,3 +68,15 @@ export const VIEWPORTS = {
 export const canvas = $('#canvas');
 export const world = $('#world');
 export const overlay = $('#overlay');
+
+// Remove an iframe safely. If it holds keyboard focus, focus moves to the canvas first and
+// the iframe goes on the next turn: removing a focused frame mid-keystroke leaves the
+// browser delivering the key-up to a frame that no longer exists.
+export function dropIframe(iframe) {
+  if (!iframe) return;
+  if (document.activeElement === iframe) {
+    canvas.focus({ preventScroll: true });
+    iframe.style.visibility = 'hidden';
+    setTimeout(() => iframe.remove(), 150);
+  } else iframe.remove();
+}

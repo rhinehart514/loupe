@@ -1,7 +1,7 @@
 // Play a flow. Runs the real flow in one frame: a cursor performs each recorded action,
 // pages change for real, and states without URLs replay their steps. Transitions are the
 // product's own.
-import { h, canvas } from './dom.js';
+import { h, canvas, dropIframe } from './dom.js';
 import { state, frameById, srcFor, originFor } from './state.js';
 import { toast } from './toast.js';
 
@@ -114,6 +114,11 @@ export function playFlow(id) {
 export function closePlayer() {
   if (!player) return;
   player.token = ++tokens;
-  player.root.remove();
+  const { root, iframe } = player;
+  if (document.activeElement === iframe) {
+    dropIframe(iframe); // focus to the canvas first, then the frame goes
+    root.style.display = 'none';
+    setTimeout(() => root.remove(), 200);
+  } else root.remove();
   player = null;
 }

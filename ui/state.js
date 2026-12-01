@@ -196,6 +196,7 @@ export function connect() {
   es.addEventListener('ops', (e) => {
     if (!applyOps(JSON.parse(e.data))) resync();
   });
+  es.addEventListener('history', (e) => { state.history = JSON.parse(e.data); emit('history', state.history); });
   es.addEventListener('targets', (e) => {
     const prev = state.targets;
     state.targets = JSON.parse(e.data);

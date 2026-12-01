@@ -149,3 +149,18 @@ test('an external edit to board.json becomes a snapshot', async () => {
   assert.equal(store.frame('fr_ext').name, 'Ext');
   done();
 });
+
+test('an external edit lands even when the file watcher drops the event', async () => {
+  const real = fs.watch;
+  fs.watch = () => ({ close() {}, unref() {} }); // a watcher that never fires, like macOS under load
+  let ctx;
+  try { ctx = fresh(); } finally { fs.watch = real; }
+  const { store, dir, done } = ctx;
+  const snap = new Promise((r) => store.once('snapshot', r));
+  const board = JSON.parse(fs.readFileSync(path.join(dir, 'board.json'), 'utf8'));
+  board.frames.push({ id: 'fr_lost', name: 'Lost', group: 'G', target: 'main', path: '/', width: 10, height: 10, x: 0, y: 0 });
+  fs.writeFileSync(path.join(dir, 'board.json'), JSON.stringify(board));
+  await snap;
+  assert.equal(store.frame('fr_lost').name, 'Lost');
+  done();
+});

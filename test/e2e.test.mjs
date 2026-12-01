@@ -178,6 +178,9 @@ test('marquee on empty canvas selects what it touches; Delete removes them; undo
   const empty = await board();
   assert.equal(empty.edges.length, 0);
   assert.equal(empty.comments.length, 0);
+  // Let the canvas finish tearing down the live frames, and show the new undo step,
+  // before pressing a key (headless Chromium can drop a key pressed mid-teardown).
+  await page.waitForFunction((label) => !document.querySelector('.frame') && loupe.state.history.undo === label, `Delete ${n}`);
   await page.keyboard.press('Meta+z');
   const back = await until(async () => { const b = await board(); return b.frames.length === n && b; });
   assert.equal(back.edges.length, all.edges.length);

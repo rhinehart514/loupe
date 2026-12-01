@@ -69,6 +69,8 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
   // Mutations stream as ops with a version; clients that see a gap ask for a snapshot.
   store.on('ops', (e) => sendEvent('ops', { ...e, history: store.history() }));
   store.on('snapshot', () => sendEvent('snapshot', snapshot()));
+  // Ops carry history too, but an undo step is recorded after its commit: send the final word.
+  store.on('history', (h) => sendEvent('history', h));
   const broadcastTargets = () => sendEvent('targets', targetsView());
 
   // Code changes: hot reload updates warm pages; stills the canvas is showing get refreshed.
