@@ -1,0 +1,6 @@
+:root {
+  --accent: #141414;
+  --radius: 8px;
+  --space-0: 0;
+  --button-bg: var(--accent);
+}

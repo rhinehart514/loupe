@@ -190,3 +190,22 @@ test('Alt-hover measures from the selected element to the hovered one, in CSS pi
   assert.equal(await app.locator('.loupe-measure').count(), 0, 'releasing Alt clears it');
   await page.keyboard.press('Escape');
 });
+
+test('a token declared in several apps of a monorepo maps to the one with the value the browser saw', () => {
+  const idx = new SourceIndex(repo({
+    'apps/site/globals.css': ':root {\n  --font-sans: ui-sans-serif, system-ui;\n}\n',
+    'src/app/styles/app.css': ':root {\n  --font-sans: "Geist", system-ui;\n}\n.dark {\n  --bg: #000;\n}\n:root {\n  --bg: #fff;\n}\n',
+  }));
+  assert.equal(idx.tokenDef('--font-sans', ':root', '"Geist", system-ui').file, 'src/app/styles/app.css');
+  assert.equal(idx.tokenDef('--bg', '.dark').line, 5);
+  assert.equal(idx.tokenDef('--bg', ':root').line, 8);
+});
+
+test('a token whose browser value matches none of several declarations is not claimed', () => {
+  const idx = new SourceIndex(repo({ 'a/x.css': ':root {\n  --f: a;\n}\n', 'b/y.css': ':root {\n  --f: b;\n}\n' }));
+  assert.equal(idx.tokenDef('--f', ':root', 'ui-sans-serif'), null);
+  assert.equal(idx.tokenDef('--g', ':root', 'x'), null, 'undeclared');
+  const one = new SourceIndex(repo({ 'apps/site/g.css': ':root {\n  --font-sans: var(--font-body), sans-serif;\n}\n' }));
+  assert.equal(one.tokenDef('--font-sans', ':root', 'ui-sans-serif, system-ui'), null, 'a single declaration with another value is someone else\'s');
+  assert.equal(one.tokenDef('--font-sans', ':root', 'var(--font-body),  sans-serif').line, 2);
+});

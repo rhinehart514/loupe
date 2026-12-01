@@ -1,13 +1,18 @@
 // A tiny SPA to exercise Loupe: client-side routes, buttons, a form.
 import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 const { values: args } = parseArgs({ options: { port: { type: 'string', short: 'p' } }, strict: false });
+// Design tokens are a real stylesheet, read per request, so editing it changes the page.
+const ROOT = process.env.DEMO_ROOT ?? path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(args.port ?? process.env.DEMO_PORT ?? process.env.PORT ?? 5199);
-const page = `<!doctype html><html><head><meta charset="utf-8"><title>Demo</title>
+const page = `<!doctype html><html><head><meta charset="utf-8"><title>Demo</title><link rel="stylesheet" href="/tokens.css">
 <style>body{font:15px/1.5 -apple-system,Inter,sans-serif;margin:0;color:#141414;background:#fafaf9}
 nav{display:flex;gap:16px;padding:16px 32px;border-bottom:1px solid #e7e5e4}a{color:inherit}
 main{padding:48px 32px;max-width:720px}h1{font-size:32px;letter-spacing:-.02em;margin:0 0 8px}
-button{font:inherit;padding:8px 14px;border-radius:8px;border:0;background:#141414;color:#fff}
+button{font:inherit;padding:8px 14px;border-radius:var(--radius);border:0;background:var(--button-bg);color:#fff}
 .card{border:1px solid #e7e5e4;border-radius:12px;padding:16px;margin:12px 0;background:#fff}
 @media (prefers-color-scheme: dark){body{background:#111110;color:#f5f5f4}}</style></head>
 <body><nav><a href="/" data-link>Home</a><a href="/projects" data-link>Projects</a><a href="/profile" data-link>Profile</a></nav><main id="m"></main>
@@ -25,4 +30,6 @@ document.addEventListener('click',e=>{const a=e.target.closest('[data-link]');if
  const b=e.target.closest('[data-go]');if(b)go(b.dataset.go);});
 addEventListener('popstate',render);render();
 </script></body></html>`;
-http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY' }); res.end(page); }).listen(PORT, function () { console.log(`demo on http://localhost:${this.address().port}`); });
+http.createServer((req, res) => {
+  if (req.url.startsWith('/tokens.css')) { res.writeHead(200, { 'content-type': 'text/css', 'cache-control': 'no-store' }); return res.end(fs.readFileSync(path.join(ROOT, 'tokens.css'))); }
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY' }); res.end(page); }).listen(PORT, function () { console.log(`demo on http://localhost:${this.address().port}`); });

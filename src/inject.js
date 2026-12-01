@@ -104,6 +104,42 @@
     applyScheme();
   };
 
+  // ---------- design tokens (CSS custom properties) ----------
+  // Variables declared on root-level rules, with the value the page resolves right now.
+  const ROOTISH = /^(:root|html|:host|body|\.dark|\.light|\[data-theme[^\]]*\]|:root\[[^\]]*\]|html\[[^\]]*\]|:root\.[\w-]+|html\.[\w-]+)$/;
+  window.__loupeTokens = () => {
+    const seen = new Map();
+    const walk = (rules) => {
+      for (const r of rules) {
+        if (r.cssRules && !r.style) { walk(r.cssRules); continue; }
+        if (!r.style || !r.selectorText) continue;
+        const sels = r.selectorText.split(',').map((x) => x.trim());
+        if (!sels.some((x) => ROOTISH.test(x))) continue;
+        for (let i = 0; i < r.style.length; i += 1) {
+          const name = r.style[i];
+          if (!name.startsWith('--')) continue;
+          if (!seen.has(name)) seen.set(name, { name, declared: r.style.getPropertyValue(name).trim(), selector: r.selectorText });
+        }
+        if (r.cssRules) walk(r.cssRules);
+      }
+    };
+    for (const sheet of document.styleSheets) { try { walk(sheet.cssRules); } catch { /* cross-origin */ } }
+    const cs = getComputedStyle(document.documentElement);
+    const probe = document.createElement('i');
+    document.documentElement.append(probe);
+    const out = [...seen.values()].map((t) => {
+      const value = cs.getPropertyValue(t.name).trim() || t.declared;
+      probe.style.color = '';
+      probe.style.color = value;
+      const kind = probe.style.color ? 'color' : /^-?[\d.]+(px|rem|em|%|vh|vw|ch)$/.test(value) ? 'size' : /^-?[\d.]+$/.test(value) ? 'number' : 'other';
+      return { ...t, value, kind, resolved: kind === 'color' ? (probe.style.color && getComputedStyle(probe).color) : value };
+    });
+    probe.remove();
+    return out;
+  };
+  // Live preview of a token edit (before it reaches the source).
+  window.__loupeSetToken = (name, value) => { if (value == null) document.documentElement.style.removeProperty(name); else document.documentElement.style.setProperty(name, value); };
+
   // A bad selector throws, so agents see why (page.evaluate passes the error on).
   window.__loupeSource = (sel) => sourceInfo(typeof sel === 'string' ? document.querySelector(sel) : sel);
 
@@ -458,6 +494,8 @@
       if (!picking()) { highlight(null); clearMeasure(); }
       if (mode !== 'inspect') picked = null;
       if (pickedBox) outlinePicked();
+    } else if (m.type === 'token') {
+      window.__loupeSetToken(m.name, m.value);
     } else if (m.type === 'scheme') {
       window.__loupeScheme(m.scheme);
     } else if (m.type === 'inspect-again') {

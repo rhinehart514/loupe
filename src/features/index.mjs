@@ -7,6 +7,7 @@ import stills from './stills.mjs';
 import jobs from './jobs.mjs';
 import undo from './undo.mjs';
 import source from './source.mjs';
+import tokens from './tokens.mjs';
 
 export default [
   board,
@@ -16,4 +17,5 @@ export default [
   jobs,
   undo,
   source,
+  tokens,
 ];

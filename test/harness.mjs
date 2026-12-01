@@ -58,9 +58,9 @@ const stop = (proc) => new Promise((resolve) => {
   setTimeout(() => proc.kill('SIGKILL'), 3000).unref();
 });
 
-export async function startDemo() {
+export async function startDemo({ env = {} } = {}) {
   const port = await freePort();
-  const { proc } = await run(['demo/server.mjs', '--port', String(port)], { ready: /demo on (\S+)/, name: 'demo' });
+  const { proc } = await run(['demo/server.mjs', '--port', String(port)], { ready: /demo on (\S+)/, name: 'demo', env });
   return { url: `http://localhost:${port}`, port, proc, close: () => stop(proc) };
 }
 
@@ -93,8 +93,8 @@ export async function api(base, method, p, body) {
 }
 
 // The usual pair: demo app + Loupe pointed at it.
-export async function stack(opts = {}) {
-  const demo = await startDemo();
+export async function stack({ demoEnv, ...opts } = {}) {
+  const demo = await startDemo({ env: demoEnv });
   let loupe;
   try { loupe = await startLoupe({ target: demo.url, ...opts }); } catch (e) { await demo.close(); throw e; }
   return { demo, loupe, close: async () => { await loupe.close(); await demo.close(); } };

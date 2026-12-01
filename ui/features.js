@@ -4,3 +4,4 @@
 import './features/source.js';
 import './features/palette.js';
 import './features/theme.js';
+import './features/tokens.js';

@@ -94,9 +94,9 @@ kbd {
 .doc span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mark { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
 
-.tabs { display: flex; gap: 4px; padding: 8px 8px 4px; }
+.tabs { display: flex; gap: 2px; padding: 8px 8px 4px; }
 .tabs button {
-  height: 26px; padding: 0 8px; border-radius: 6px; color: var(--muted); font-weight: 500;
+  height: 26px; padding: 0 7px; flex: none; border-radius: 6px; color: var(--muted); font-weight: 500;
   display: inline-flex; align-items: center; gap: 6px;
 }
 .tabs button:hover { color: var(--text); }
@@ -425,3 +425,17 @@ code.install { font: 10.5px/15px var(--mono); color: var(--muted); background: v
 .palette-kind { flex: none; width: 46px; font-size: 11px; color: var(--faint); }
 .palette-empty { padding: 8px; }
 .seg.seg3 { grid-template-columns: repeat(3, 1fr); }
+
+/* ---------- tokens tab (ui/features/tokens.js) ---------- */
+.tok-head { position: sticky; top: 0; background: var(--panel); padding: 8px 10px; display: grid; gap: 6px; z-index: 1; }
+.tok-list { padding: 0 6px 12px; }
+.tok-group h4 { margin: 10px 4px 4px; font-size: 11px; font-weight: 600; color: var(--muted); display: flex; justify-content: space-between; }
+.tok-group h4 span { color: var(--faint); font-weight: 400; }
+.tok { display: grid; grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 8px; height: 30px; padding: 0 4px; border-radius: 6px; }
+.tok:hover { background: var(--hover); }
+.tok-name { font: 11.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tok .input { height: 24px; }
+.tok-swatch { width: 18px; height: 18px; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--border); position: relative; overflow: hidden; cursor: pointer; }
+.tok-swatch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.tok-kind { font: 10px var(--mono); color: var(--faint); text-align: center; }
+.pad { padding: 8px 12px; }

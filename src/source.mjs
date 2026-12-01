@@ -186,6 +186,64 @@ export class SourceIndex {
     return { candidates, text, css, confident, components: info.react?.components ?? [] };
   }
 
+  // Custom-property declarations in the repo's stylesheets: name -> [{ file, line, selector, value }].
+  // A light parse: the selector is whatever opened the enclosing block.
+  tokenDefs() {
+    const defs = new Map();
+    for (const file of this.files().filter((f) => STYLE.test(f) && !TESTS.test(f))) {
+      let src;
+      try { src = this.read(file); } catch { continue; }
+      if (!src) continue;
+      const stack = [];
+      src.split('\n').forEach((line, i) => {
+        const decl = line.match(/^\s*(--[\w-]+)\s*:\s*([^;{}]+?)\s*;/);
+        if (decl) {
+          const list = defs.get(decl[1]) ?? [];
+          list.push({ file, line: i + 1, selector: stack.at(-1) ?? '', value: decl[2] });
+          defs.set(decl[1], list);
+        }
+        for (const m of line.matchAll(/([^{}]*)\{|\}/g)) {
+          if (m[0] === '}') stack.pop(); else stack.push(m[1].trim() || stack.at(-1) || '');
+        }
+      });
+    }
+    return defs;
+  }
+
+  // Which declaration a token in the running app comes from: the only one; else those with the
+  // value the browser saw (custom properties keep their text, so none matching means it comes
+  // from elsewhere, like a library default or another app in a monorepo), then the one whose
+  // block matches the selector it was on (light vs dark).
+  tokenDef(name, selector = '', declared = null) {
+    let list = this.tokenDefs().get(name) ?? [];
+    const norm = (x) => x.replace(/[\s'"]+/g, '').toLowerCase();
+    if (declared) {
+      const same = list.filter((d) => norm(d.value) === norm(declared));
+      if (same.length === 1) return same[0];
+      if (!same.length) return null; // the page's value comes from elsewhere (a library default)
+      list = same;
+    }
+    if (list.length <= 1) return list[0] ?? null;
+    const sel = norm(selector);
+    return list.find((d) => norm(d.selector) === sel)
+      ?? list.find((d) => sel && (norm(d.selector).includes(sel) || sel.includes(norm(d.selector))))
+      ?? list.find((d) => /dark/i.test(d.selector) === /dark/i.test(selector))
+      ?? list[0];
+  }
+
+  // Rewrite one custom-property declaration's value. Returns the edit and its inverse.
+  setToken(name, value, selector, declared) {
+    const d = this.tokenDef(name, selector, declared);
+    if (!d) throw new Error(`${name} isn't declared in any stylesheet in this repo (it may come from a library or be set at run time)`);
+    const abs = this.abs(d.file);
+    const lines = fs.readFileSync(abs, 'utf8').split('\n');
+    const re = new RegExp(`^(\\s*${escapeRe(name)}\\s*:\\s*)([^;{}]+?)(\\s*;)`);
+    if (!re.test(lines[d.line - 1])) throw new Error(`${d.file}:${d.line} changed since it was read`);
+    lines[d.line - 1] = lines[d.line - 1].replace(re, (_, a, _v, c) => `${a}${value}${c}`);
+    fs.writeFileSync(abs, lines.join('\n'));
+    return { name, file: d.file, line: d.line, from: d.value, to: value, undo: { name, value: d.value, selector: d.selector } };
+  }
+
   // Replace `from` with `to` at or near file:line. The match has to be unambiguous: on the line
   // itself first, then within a few lines. Returns the edit and its inverse.
   edit({ file, line, from, to }) {
