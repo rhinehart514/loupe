@@ -1,14 +1,40 @@
 // Agent jobs: a button on the canvas starts a headless Claude Code agent with Loupe, Mobbin
 // and 21st.dev connected. It works through the same MCP tools you'd use interactively,
 // and its activity streams onto the canvas while it runs.
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MCP_BIN = path.join(HERE, '..', 'bin', 'loupe-mcp.mjs');
+
+const run = promisify(execFile);
+const git = (cwd, args, env) => run('git', args, { cwd, maxBuffer: 256 << 20, ...(env ? { env: { ...process.env, ...env } } : {}) }).then((r) => r.stdout);
+const tail = (s) => String(s).trim().split('\n').slice(-3).join(' ').slice(-400);
+
+// Jobs that can edit your checkout. Each records its own patch so you can review and revert it.
+const REVIEWED = new Set(['fix', 'ask', 'use-21st']);
+
+// The working tree (tracked and untracked, minus ignored files) as a git tree object, without
+// touching your index or staging anything: `git add -A` runs against a copy of the index.
+// Copying it (rather than starting empty) means unchanged files aren't hashed again.
+async function snapshot(top) {
+  const index = path.resolve(top, (await git(top, ['rev-parse', '--git-path', 'index'])).trim());
+  const tmp = path.join(os.tmpdir(), `loupe-index-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  try {
+    if (fs.existsSync(index)) fs.copyFileSync(index, tmp);
+    await git(top, ['add', '-A'], { GIT_INDEX_FILE: tmp });
+    return (await git(top, ['write-tree'], { GIT_INDEX_FILE: tmp })).trim();
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+const shellQuote = (s) => (/^[\w./~-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
+export const resumeCommand = (job) => (job.sessionId ? `cd ${shellQuote(job.cwd)} && claude --resume ${job.sessionId}` : null);
 
 const REF_TOOLS = ['mcp__loupe__*', 'mcp__mobbin__*', 'mcp__21st__search', 'Read', 'Grep', 'Glob'];
 const CODE_TOOLS = [...REF_TOOLS, 'mcp__21st__get_component', 'Edit', 'Write', 'MultiEdit', 'Bash'];
@@ -168,21 +194,45 @@ export class JobRunner {
     if (!spec) throw new Error(`Unknown job kind ${kind}`);
     const board = this.store.board;
     const frame = frameId ? board.frames.find((f) => f.id === frameId) : null;
-    const comment = commentId ? board.comments.find((c) => c.id === commentId) : null;
+    let comment = commentId ? board.comments.find((c) => c.id === commentId) : null;
     const ref = refId ? board.refs.find((r) => r.id === refId) : null;
     if (kind !== 'ask' && !frame) throw new Error('This job needs a frame');
     if (['fix'].includes(kind) && !comment) throw new Error('This job needs a comment');
     if (kind === 'use-21st' && !ref?.component?.id) throw new Error('This reference has no 21st.dev component id');
     if ((kind === 'ask' || kind === 'variation') && !text?.trim()) throw new Error('Say what you want');
 
+    // A question about a frame becomes a note on it, so its answer has a thread to land in.
+    if (kind === 'ask' && frame && !comment) comment = this.store.addComment({ frameId: frame.id, dx: 24, dy: 24, author: 'you', text: text.trim() });
+
     const prompt = spec.prompt({ board, frame, comment, ref, text, variation });
     const job = this.store.addJob({
       kind,
-      title: kind === 'ask' ? text.trim().slice(0, 80) : kind === 'variation' ? `Variation ${variation.n} · ${text.trim().slice(0, 60)}` : spec.title,
+      title: kind === 'ask' ? text.trim().slice(0, 80) : kind === 'fix' ? comment.text.trim().slice(0, 80) : kind === 'variation' ? `Variation ${variation.n} · ${text.trim().slice(0, 60)}` : spec.title,
       frameId: frame?.id ?? null,
       commentId: comment?.id ?? null,
+      cwd: path.resolve(cwd ?? this.repo),
     });
     this.store.commit();
+    // Replies the agent writes itself land after these.
+    const repliesBefore = comment?.replies.length ?? 0;
+    this.#launch(job, spec, prompt, repliesBefore).catch((e) => {
+      job.status = 'failed';
+      job.error = e.message;
+      this.store.commit();
+    });
+    return job;
+  }
+
+  async #launch(job, spec, prompt, repliesBefore) {
+    let review = null; // { top, base } when this job's changes are recorded
+    if (REVIEWED.has(job.kind)) {
+      let top = null;
+      try { top = (await git(job.cwd, ['rev-parse', '--show-toplevel'])).trim(); } catch { /* not a git repo: no review for this job */ }
+      if (top) {
+        try { review = { top, base: await snapshot(top) }; } catch (e) { job.reviewError = `Couldn't record the starting state, so this job's changes aren't tracked: ${tail(e.stderr || e.message)}`; }
+      }
+    }
+    if (job.status !== 'running') { this.store.commit(); return; } // cancelled while snapshotting
 
     const servers = { loupe: { type: 'stdio', command: process.execPath, args: [MCP_BIN], env: { LOUPE_URL: this.uiUrl } } };
     const s21 = userServer('21st');
@@ -195,7 +245,7 @@ export class JobRunner {
       '--allowedTools', spec.tools.join(','),
     ];
     const proc = spawn(process.env.LOUPE_CLAUDE ?? 'claude', args, {
-      cwd: cwd ?? this.repo,
+      cwd: job.cwd,
       env: { ...process.env, LOUPE_URL: this.uiUrl },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -221,6 +271,7 @@ export class JobRunner {
         if (!line.trim()) continue;
         let ev;
         try { ev = JSON.parse(line); } catch { continue; }
+        if (ev.session_id && job.sessionId !== ev.session_id) { job.sessionId = ev.session_id; touch(); }
         if (ev.type === 'assistant') {
           for (const c of ev.message?.content ?? []) {
             if (c.type === 'text' && c.text.trim()) log(c.text);
@@ -234,22 +285,92 @@ export class JobRunner {
       }
     });
     proc.stderr.on('data', (c) => { stderr = (stderr + c).slice(-2000); });
-    proc.on('error', (err) => {
-      job.status = 'failed';
-      job.error = err.code === 'ENOENT' ? 'Claude Code CLI not found. Set LOUPE_CLAUDE to its path.' : err.message;
-      this.store.commit();
-    });
-    proc.on('close', (code) => {
+    // 'close' follows 'error' when the CLI can't start; finish once.
+    let finished = false;
+    const finish = async (code, err) => {
+      if (finished) return;
+      finished = true;
       clearTimeout(timer);
       this.procs.delete(job.id);
-      if (job.status === 'running') {
-        job.status = job.cancelled ? 'cancelled' : code === 0 && !job.error ? 'done' : 'failed';
-        if (job.status === 'failed' && !job.error) job.error = stderr.trim().split('\n').slice(-3).join(' ') || `Exited with ${code}`;
+      let status = job.status;
+      if (status === 'running') {
+        if (err) job.error = err.code === 'ENOENT' ? 'Claude Code CLI not found. Set LOUPE_CLAUDE to its path.' : err.message;
+        status = job.cancelled ? 'cancelled' : code === 0 && !job.error ? 'done' : 'failed';
+        if (status === 'failed' && !job.error) job.error = stderr.trim().split('\n').slice(-3).join(' ') || `Exited with ${code}`;
       }
+      if (review) {
+        try { await this.#record(job, review); } catch (e) { job.reviewError = `Couldn't record this job's changes: ${tail(e.stderr || e.message)}`; }
+      }
+      // The status changes last, in the same commit as the answer and the changes, so anything
+      // watching for the job to end sees all of it.
+      job.status = status;
+      this.#answer(job, repliesBefore);
       job.endedAt = new Date().toISOString();
       this.store.commit();
-    });
+    };
+    proc.on('error', (err) => finish(null, err));
+    proc.on('close', (code) => finish(code));
+  }
+
+  patchFile(jobId) {
+    return path.join(this.store.dir, 'patches', `${jobId}.patch`);
+  }
+
+  // The job's own patch: the difference between the working tree when it started and now.
+  // Your board directory is left out, since Loupe writes it while the job runs.
+  async #record(job, { top, base }) {
+    const end = await snapshot(top);
+    const boardRel = path.relative(top, fs.realpathSync(this.store.dir));
+    const spec = ['--', ':/', ...(boardRel && !boardRel.startsWith('..') && !path.isAbsolute(boardRel) ? [`:(top,exclude)${boardRel}`] : [])];
+    const patch = await git(top, ['diff', '--binary', '--no-renames', base, end, ...spec]);
+    job.files = (await git(top, ['diff', '--name-only', '--no-renames', base, end, ...spec])).split('\n').filter(Boolean);
+    if (patch) {
+      fs.mkdirSync(path.dirname(this.patchFile(job.id)), { recursive: true });
+      fs.writeFileSync(this.patchFile(job.id), patch);
+    }
+  }
+
+  // A job tied to a note always leaves its answer in the thread: if the agent didn't reply
+  // itself, its result (or error) becomes the reply. The note stays unread until you open it.
+  #answer(job, repliesBefore) {
+    const c = job.commentId && this.store.board.comments.find((x) => x.id === job.commentId);
+    if (!c || job.status === 'cancelled') return;
+    const replied = c.replies.slice(repliesBefore).some((r) => r.author === 'agent');
+    if (!replied) {
+      if (job.status === 'done') this.store.reply(c.id, { text: job.result?.trim() || 'Done.', author: 'agent', resolve: true });
+      else this.store.reply(c.id, { text: `Failed: ${job.error}`, author: 'agent' });
+    }
+    c.seen = false;
+  }
+
+  // Undo exactly what a job changed. git apply is all or nothing: if your later edits
+  // conflict with it, nothing changes and the reason comes back.
+  async revert(jobId) {
+    const job = this.store.board.jobs.find((j) => j.id === jobId);
+    if (!job) throw new Error(`No job ${jobId}`);
+    if (job.status === 'running') throw new Error('This job is still running');
+    if (job.reverted) throw new Error('Already reverted');
+    if (!job.files?.length) throw new Error('This job changed no files');
+    const file = this.patchFile(job.id);
+    if (!fs.existsSync(file)) throw new Error(`This job's patch is gone (${file})`);
+    const top = (await git(job.cwd, ['rev-parse', '--show-toplevel'])).trim();
+    try {
+      await git(top, ['apply', '-R', '--whitespace=nowarn', file]);
+    } catch (e) {
+      throw new Error(`Couldn't revert: ${tail(e.stderr || e.message)}. Nothing was changed; the files were probably edited since.`);
+    }
+    job.reverted = true;
+    job.revertedAt = new Date().toISOString();
+    this.store.commit();
     return job;
+  }
+
+  patch(jobId) {
+    const job = this.store.board.jobs.find((j) => j.id === jobId);
+    if (!job) throw new Error(`No job ${jobId}`);
+    const file = this.patchFile(job.id);
+    if (!fs.existsSync(file)) throw new Error('This job has no patch');
+    return fs.readFileSync(file);
   }
 
   cancel(jobId) {

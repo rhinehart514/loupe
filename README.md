@@ -12,7 +12,9 @@ A design canvas like pen.dev, except every frame is your running product. There 
 - **Variations**: ask with 2–4 takes, from a frame or an element. Each variation gets its own git worktree (branched from your last commit, with your untracked `.env` files), its own dev server and its own agent, and lands as a live frame below the original. *Use* applies that variation's changes to your checkout, uncommitted, and removes every worktree, branch, dev server and frame of the set; *Discard all* removes them without applying anything. Loupe starts the app with your package manager's `dev` script and `--port`; pass `--dev "<command with {port}>"` if yours differs.
 - **Other targets**: register another dev server as a target, and a frame can point at it.
 - **References**: in a frame's inspector under *More*, *Mobbin flows*, *Mobbin screens* and *21st.dev components* each start an agent. Mobbin flows land as one row per app under your flow, in step order. 21st.dev candidates get a *Use this in the frame* button that rebuilds the component in your code.
-- **Agents from the canvas**: *Ask agent* on an element or a frame, or *Fix with agent* on any note. A headless Claude Code agent runs in your repo with Loupe, Mobbin and 21st.dev connected. Frames hot-reload as it edits; the Agents tab keeps every run.
+- **Agents from the canvas**: *Ask agent* on an element or a frame, or *Fix with agent* on any note. A headless Claude Code agent runs in your repo with Loupe, Mobbin and 21st.dev connected. Frames hot-reload as it edits.
+- **Every answer lands in a note**: asking about a frame pins a note to it, and when the agent finishes its answer (or error) is in that note's thread, which stays on the canvas marked unread until you open it. A toast says when it's done, with *Show*. The *Notes* tab lists notes with their running agent, filtered *Open*, *Running* or *Done*; runs without a note (Mobbin, 21st.dev, variations) are rows there too.
+- **Review and revert an agent's changes**: an agent that can edit code (fix, ask, *Use this in the frame*) records exactly what it changed in your git checkout, untracked files included, as `<board>/patches/<job>.patch`. The thread shows *Changed N files* (expand for names, then the diff), *Keep*, and *Revert*, which undoes just that patch, or changes nothing and says why if the files moved on. The patch includes any edits you made to the repo while it ran. *Continue in terminal* copies `cd <repo> && claude --resume <session>` to pick up the agent's session.
 - **Undo everything you do** (`⌘Z`, `⇧⌘Z`): moves, resizes, renames, deletes. Agent edits stay out of your history.
 - **The board** is plain JSON at `<repo>/.loupe/board.json`. You can diff it, commit it, and agents can edit it.
 
@@ -38,7 +40,7 @@ Requires Node 24+ and a Chromium for the warm pages behind stills and agent tool
 claude mcp add loupe -s user -- node /path/to/loupe/bin/loupe-mcp.mjs   # LOUPE_URL defaults to http://localhost:4400
 ```
 
-Tools: `loupe_board`, `loupe_add_frames`, `loupe_update`, `loupe_remove`, `loupe_link`, `loupe_comments`, `loupe_reply`, `loupe_add_refs`, `loupe_add_target`, `loupe_add_frame_note`, `loupe_view_image`, `loupe_inspect`, `loupe_check`, `loupe_act`, `loupe_screenshot`, `loupe_source`, `loupe_edit_source`, `loupe_tokens`, `loupe_set_token`, `loupe_variations`, `loupe_use_variation`, `loupe_discard_variations`, `loupe_draw`.
+Tools: `loupe_board`, `loupe_add_frames`, `loupe_update`, `loupe_remove`, `loupe_link`, `loupe_comments`, `loupe_reply`, `loupe_add_refs`, `loupe_add_target`, `loupe_add_frame_note`, `loupe_view_image`, `loupe_inspect`, `loupe_check`, `loupe_act`, `loupe_screenshot`, `loupe_source`, `loupe_edit_source`, `loupe_tokens`, `loupe_set_token`, `loupe_variations`, `loupe_use_variation`, `loupe_discard_variations`, `loupe_draw`, `loupe_jobs`, `loupe_revert_job`.
 
 ## Keys
 
