@@ -148,6 +148,7 @@ export default {
         path: c.path,
         selector: c.selector,
         element: c.element,
+        ...(c.images ? { images: c.images } : {}),
         replies: c.replies,
       })));
     });

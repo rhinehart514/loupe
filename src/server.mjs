@@ -18,6 +18,7 @@ import { Store } from './store.mjs';
 import { PagePool, sigOf } from './pool.mjs';
 import { JobRunner } from './jobs.mjs';
 import { Stills } from './stills.mjs';
+import { ownedServer, devCommand, freePort } from './devserver.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.join(HERE, '..', 'ui');
@@ -40,8 +41,15 @@ const MIME = {
 // Feature-owned board collections must exist before the Store reads the board.
 for (const f of features) for (const [kind, opts] of Object.entries(f.kinds ?? {})) Store.registerKind(kind, opts);
 
-export async function startLoupe({ root, board, target, port = 4400, name, dev }) {
+// Without a target, Loupe starts the app itself (its dev script, or --dev) and stops it on close.
+// onSwitch(product) is how bin/loupe.mjs reopens Loupe on another repo (the product menu).
+export async function startLoupe({ root, board, target, port = 4400, name, dev, onSwitch }) {
   const store = new Store(board ?? path.join(root, '.loupe'));
+  const cmd = target ? null : devCommand(path.resolve(root), dev);
+  if (!target && !store.board.targets?.main && !cmd) {
+    store.close();
+    throw new Error(`No target and no dev script in ${path.join(path.resolve(root), 'package.json')}. Pass --target http://localhost:3000 or --dev "<command with {port}>"`);
+  }
   const uiOrigin = `http://localhost:${port}`;
   const project = name ?? path.basename(path.resolve(root));
   const jobs = new JobRunner({ store, uiUrl: uiOrigin, repo: path.resolve(root) });
@@ -59,7 +67,8 @@ export async function startLoupe({ root, board, target, port = 4400, name, dev }
 
   // ---------- events ----------
   const clients = new Set();
-  const targetsView = () => Object.fromEntries([...runtime].map(([k, t]) => [k, { url: t.url, proxy: t.proxyUrl, up: t.up }]));
+  let owned = null; // the app's dev server, when Loupe started it
+  const targetsView = () => Object.fromEntries([...runtime].map(([k, t]) => [k, { url: t.url, proxy: t.proxyUrl, up: t.up, ...(k === 'main' && owned ? { owned: owned.view() } : {}) }]));
   const snapshot = () => ({ version: store.version, project, board: store.board, targets: targetsView(), snaps: stills.versions(), history: store.history() });
   function sendEvent(type, data) {
     const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -89,6 +98,7 @@ export async function startLoupe({ root, board, target, port = 4400, name, dev }
   // ---------- targets ----------
   // Features can see every proxied request (to mock the network, say) and every HTML page.
   const proxyHooks = { request: [], html: [] };
+  const apiHooks = []; // ctx.onApi: features see every API request (e.g. which edits the canvas made)
   // Take the canvas port before starting target proxies, so no other process (another Loupe
   // scanning for proxy ports, a parallel test) can grab it while we start up. Requests are
   // handled once the handler is attached below.
@@ -98,6 +108,7 @@ export async function startLoupe({ root, board, target, port = 4400, name, dev }
     server.listen(port, resolve);
   });
   let nextPort = port + 1;
+  const reserved = new Set(); // ports a dev server Loupe started is about to bind: proxies skip them
 
   async function startTarget(tname, url) {
     const existing = runtime.get(tname);
@@ -162,7 +173,7 @@ export async function startLoupe({ root, board, target, port = 4400, name, dev }
     server.on('upgrade', (req, socket, head) => proxy.ws(req, socket, head));
     for (;;) {
       let tport = nextPort++;
-      while (!(await isFree(tport))) tport = nextPort++;
+      while (reserved.has(tport) || !(await isFree(tport))) tport = nextPort++;
       try {
         await new Promise((resolve, reject) => { server.once('error', reject); server.listen(tport, resolve); });
         entry.port = tport;
@@ -189,10 +200,23 @@ export async function startLoupe({ root, board, target, port = 4400, name, dev }
 
   const persisted = { ...store.board.targets };
   if (target) persisted.main = target;
-  if (!persisted.main) throw new Error('No target. Pass --target http://localhost:3000');
   store.board.targets = persisted;
   store.commit();
-  for (const [tname, url] of Object.entries(persisted)) await startTarget(tname, url);
+  if (cmd) {
+    // Its port changes every run, so it isn't written to board.json.
+    const devPort = await freePort();
+    reserved.add(devPort);
+    owned = ownedServer({
+      cmd, cwd: path.resolve(root), port: devPort,
+      onChange: () => {
+        if (owned?.state.status === 'crashed') console.error(`\n  App crashed: ${owned.state.error}\n${owned.view().log ?? ''}\n`);
+        broadcastTargets();
+        if (owned?.state.status === 'up') checkTargets();
+      },
+    });
+    await startTarget('main', owned.state.url);
+  }
+  for (const [tname, url] of Object.entries(persisted)) if (!(owned && tname === 'main')) await startTarget(tname, url);
 
   async function checkTargets() {
     let changed = false;
@@ -231,6 +255,8 @@ export async function startLoupe({ root, board, target, port = 4400, name, dev }
     startTarget,
     stopTarget,
     checkTargets,
+    owned: () => owned,
+    onSwitch: onSwitch ?? null,
     dev: dev ?? null, // --dev: start command for the app in a worktree, with {port}
     // A mutation: one undo step when a person did it on the canvas, plain commit otherwise.
     edit: (req, label, fn) => store.transact(fn, { label, undoable: isHuman(req) }),
@@ -239,6 +265,7 @@ export async function startLoupe({ root, board, target, port = 4400, name, dev }
       onHtml: (fn) => proxyHooks.html.push(fn),
     },
     onFrameUrl: (fn) => frameUrlHooks.push(fn),
+    onApi: (fn) => apiHooks.push(fn),
   };
   const disposers = [];
   for (const f of features) {
@@ -264,6 +291,7 @@ export async function startLoupe({ root, board, target, port = 4400, name, dev }
         return sendFile(res, file, { 'cache-control': 'max-age=31536000, immutable' });
       }
       if (url.pathname.startsWith('/api/')) {
+        for (const fn of apiHooks) fn({ req, url });
         for (const r of routes) {
           if (r.method !== req.method) continue;
           const m = url.pathname.match(r.re);
@@ -296,14 +324,17 @@ export async function startLoupe({ root, board, target, port = 4400, name, dev }
     url: uiOrigin,
     store,
     runtime,
+    owned: () => owned,
     async close() {
       clearInterval(health);
       codeWatch?.close();
       for (const d of disposers) await d();
       jobs.stopAll();
       for (const res of clients) res.end();
-      for (const t of runtime.values()) { t.server.close(); t.proxy.close(); }
-      server.close();
+      await owned?.close();
+      for (const t of runtime.values()) { t.server.closeAllConnections?.(); t.server.close(); t.proxy.close(); }
+      server.closeAllConnections?.();
+      await new Promise((r) => server.close(() => r()));
       store.close();
       await pool.close();
     },

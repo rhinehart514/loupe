@@ -22,11 +22,15 @@ A design canvas like pen.dev, except every frame is your running product. There 
 
 ```sh
 pnpm install
-node bin/loupe.mjs --target http://localhost:3000 --root ~/code/my-app --name "My app"
+cd ~/code/my-app && node /path/to/loupe/bin/loupe.mjs
 # canvas on :4400 (or --port / LOUPE_PORT; --port 0 picks a free one); targets get the next free ports
 ```
 
-`--root` is the repo agents work in. `--board` is where the canvas lives (default `<root>/.loupe`).
+One command: Loupe starts your app's `dev` script itself (package manager by lockfile, with `--port {port}` and `PORT` on a free port) and stops it when Loupe stops. The bottom-left shows it starting, up or crashed; a crash keeps its last log lines in the tooltip, with Restart. `--dev "<command with {port}>"` overrides the command. Already running it? `--target http://localhost:3000` uses yours and starts nothing.
+
+`--root` is the repo agents work in (default: cwd). `--board` is where the canvas lives (default `<root>/.loupe`). `--name` defaults to the package.json name.
+
+The board name (top-left) is a menu of your other products with a repo on this machine, from `~/Desktop/strelva/strelva-tools/seo/projects.json` (`LOUPE_PROJECTS` points elsewhere). Picking one stops this app and reopens Loupe on that repo, same URL.
 
 Try it on the bundled demo app: `pnpm dev` starts it and Loupe on free ports and prints the canvas URL.
 
@@ -40,7 +44,7 @@ Requires Node 24+ and a Chromium for the warm pages behind stills and agent tool
 claude mcp add loupe -s user -- node /path/to/loupe/bin/loupe-mcp.mjs   # LOUPE_URL defaults to http://localhost:4400
 ```
 
-Tools: `loupe_board`, `loupe_add_frames`, `loupe_update`, `loupe_remove`, `loupe_link`, `loupe_comments`, `loupe_reply`, `loupe_add_refs`, `loupe_add_target`, `loupe_add_frame_note`, `loupe_view_image`, `loupe_inspect`, `loupe_check`, `loupe_act`, `loupe_screenshot`, `loupe_source`, `loupe_edit_source`, `loupe_tokens`, `loupe_set_token`, `loupe_variations`, `loupe_use_variation`, `loupe_discard_variations`, `loupe_draw`, `loupe_jobs`, `loupe_revert_job`.
+Tools: `loupe_board`, `loupe_add_frames`, `loupe_update`, `loupe_remove`, `loupe_link`, `loupe_comments`, `loupe_reply`, `loupe_add_refs`, `loupe_add_target`, `loupe_add_frame_note`, `loupe_view_image`, `loupe_inspect`, `loupe_check`, `loupe_act`, `loupe_screenshot`, `loupe_source`, `loupe_edit_source`, `loupe_tokens`, `loupe_set_token`, `loupe_variations`, `loupe_use_variation`, `loupe_discard_variations`, `loupe_draw`, `loupe_jobs`, `loupe_revert_job`, `loupe_restart_target`, `loupe_switch_product`.
 
 ## Keys
 

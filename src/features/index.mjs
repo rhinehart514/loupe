@@ -11,6 +11,7 @@ import tokens from './tokens.mjs';
 import variations from './variations.mjs';
 import draw from './draw.mjs';
 import changes from './changes.mjs';
+import devserver from './devserver.mjs';
 
 export default [
   board,
@@ -24,4 +25,5 @@ export default [
   variations,
   draw,
   changes,
+  devserver,
 ];

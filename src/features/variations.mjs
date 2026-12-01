@@ -7,31 +7,14 @@
 //   worktree, target, frameId, jobId, status, error }] }]
 import { spawn, execFile } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { id as newId } from '../store.mjs';
+import { freePort, defaultDev, sh, tail, waitUp, killTree } from '../devserver.mjs';
 
 const run = promisify(execFile);
 const git = (cwd, ...args) => run('git', args, { cwd, maxBuffer: 64 << 20 }).then((r) => r.stdout);
 const BRANCH = 'loupe/var-';
-
-const freePort = () => new Promise((resolve, reject) => {
-  const srv = net.createServer().on('error', reject).listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
-});
-
-// How to start the app in a worktree when --dev isn't given: the dev script, by lockfile.
-function defaultDev(top) {
-  const has = (f) => fs.existsSync(path.join(top, f));
-  if (has('pnpm-lock.yaml')) return { install: 'pnpm install --prefer-offline --frozen-lockfile', dev: 'pnpm dev --port {port}' };
-  if (has('bun.lockb') || has('bun.lock')) return { install: 'bun install --frozen-lockfile', dev: 'bun run dev --port {port}' };
-  if (has('yarn.lock')) return { install: 'yarn install --frozen-lockfile', dev: 'yarn dev --port {port}' };
-  if (has('package-lock.json')) return { install: 'npm ci --prefer-offline', dev: 'npm run dev -- --port {port}' };
-  return { install: null, dev: null };
-}
-
-const sh = (cmd, cwd, env = {}) => spawn(cmd, { cwd, shell: true, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
-const tail = (s) => s.trim().split('\n').slice(-4).join(' ').slice(-400);
 
 function exec(cmd, cwd) {
   return new Promise((resolve, reject) => {
@@ -43,21 +26,6 @@ function exec(cmd, cwd) {
     p.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`${cmd} failed: ${tail(out)}`))));
   });
 }
-
-async function waitUp(url, proc, ms = 240000) {
-  const t0 = Date.now();
-  for (;;) {
-    if (proc.exitCode != null) throw new Error(`The dev server exited (${proc.exitCode}): ${tail(proc.log ?? '')}`);
-    try {
-      const r = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(3000), redirect: 'manual' });
-      if (r.status < 500) return;
-    } catch { /* not yet */ }
-    if (Date.now() - t0 > ms) throw new Error(`The dev server didn't answer at ${url} within ${ms / 1000}s`);
-    await new Promise((r) => setTimeout(r, 500));
-  }
-}
-
-const killTree = (p) => { if (p && p.exitCode == null) { try { process.kill(-p.pid, 'SIGTERM'); } catch { p.kill('SIGTERM'); } } };
 
 export default {
   name: 'variations',

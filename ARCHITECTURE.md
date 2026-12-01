@@ -78,7 +78,7 @@ In a route, wrap mutations in `ctx.edit(req, label, fn)`. For many edits as one 
 | `actions.js` | mutations: `patch`, `batch`, `moveItems`, `nudge`, `removeItems`, `undo`, `redo`, `runJob`, `addFrame`, `addVariant` |
 | `comments.js` | pins, the Comments tab, composer and thread popovers |
 | `recording.js`, `player.js` | recording flows (including ⌘S state capture); playing them |
-| `layers.js`, `agents-panel.js` | left tabs |
+| `layers.js`, `comments.js` | left tabs (Layers; Notes: comments and agent runs) |
 | `inspector.js` | right panel, built from registered sections |
 | `toolbar.js` | bottom toolbar, built from registered items |
 | `pointer.js` | wheel, pan, marquee, drag-move, double-click, hover |
@@ -132,6 +132,7 @@ export default {
 | `stills` | `refresh(frame)`, `seed(frame, png)`, `forget(id)` |
 | `jobs`, `runtime`, `root`, `project`, `uiOrigin` | the job runner, targets (`name -> { url, proxyUrl, up }`), repo root |
 | `frameUrl(frame)`, `onFrameUrl((frame, url, target) => url)` | where headless pages load a frame; rewrite it (per-frame origins, drafts) |
+| `onApi(({ req, url }) => {})` | sees every `/api/` request before it's routed (e.g. which edits the canvas made) |
 | `proxy.onRequest((req, res, { target }) => handled)` | see every proxied request; return true if you answered it (network mocking) |
 | `proxy.onHtml((html, { req, target }) => html)` | rewrite every proxied HTML page |
 | `sendEvent(type, data)`, `snapshot()`, `startTarget(name, url)`, `checkTargets()`, `sigOf` | |
