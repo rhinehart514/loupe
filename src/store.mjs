@@ -399,6 +399,7 @@ export class Store extends EventEmitter {
       ...pos,
       ...(input.note ? { note: input.note } : {}),
       ...(input.steps?.length ? { steps: input.steps } : {}),
+      ...(input.scheme === 'dark' || input.scheme === 'light' ? { scheme: input.scheme } : {}),
     };
     this.board.frames.push(frame);
     if (frame.lane) this.reflow(this.#anchorOf(frame));

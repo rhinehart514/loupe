@@ -8,7 +8,8 @@ const page = `<!doctype html><html><head><meta charset="utf-8"><title>Demo</titl
 nav{display:flex;gap:16px;padding:16px 32px;border-bottom:1px solid #e7e5e4}a{color:inherit}
 main{padding:48px 32px;max-width:720px}h1{font-size:32px;letter-spacing:-.02em;margin:0 0 8px}
 button{font:inherit;padding:8px 14px;border-radius:8px;border:0;background:#141414;color:#fff}
-.card{border:1px solid #e7e5e4;border-radius:12px;padding:16px;margin:12px 0;background:#fff}</style></head>
+.card{border:1px solid #e7e5e4;border-radius:12px;padding:16px;margin:12px 0;background:#fff}
+@media (prefers-color-scheme: dark){body{background:#111110;color:#f5f5f4}}</style></head>
 <body><nav><a href="/" data-link>Home</a><a href="/projects" data-link>Projects</a><a href="/profile" data-link>Profile</a></nav><main id="m"></main>
 <script>
 const views={

@@ -22,7 +22,7 @@ export function findChromium() {
   return out.find((p) => fs.existsSync(p));
 }
 
-export const sigOf = (url, f) => JSON.stringify([url, f.width, f.height, f.steps ?? []]);
+export const sigOf = (url, f) => JSON.stringify([url, f.width, f.height, f.steps ?? [], f.scheme ?? null]);
 
 export class PagePool {
   constructor({ max = 6 } = {}) {
@@ -72,7 +72,7 @@ export class PagePool {
     if (!e) {
       await this.#evict();
       const b = await this.#browser();
-      const ctx = await b.newContext({ viewport: { width: frame.width, height: frame.height }, deviceScaleFactor: 1 });
+      const ctx = await b.newContext({ viewport: { width: frame.width, height: frame.height }, deviceScaleFactor: 1, ...(frame.scheme ? { colorScheme: frame.scheme } : {}) });
       const page = await ctx.newPage();
       e = { sig, page, ctx, errors: [], used: Date.now(), ready: null };
       page.on('console', (m) => { if (m.type() === 'error') e.errors.push(m.text().slice(0, 300)); });
@@ -80,6 +80,7 @@ export class PagePool {
       this.entries.set(frameId, e);
       e.ready = (async () => {
         await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        if (frame.scheme) await page.evaluate((s) => window.__loupeScheme?.(s), frame.scheme);
         await settle(page);
         if (frame.steps?.length) await runSteps(page, frame.steps);
       })();

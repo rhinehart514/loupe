@@ -424,3 +424,4 @@ code.install { font: 10.5px/15px var(--mono); color: var(--muted); background: v
 .palette-row kbd { color: var(--faint); }
 .palette-kind { flex: none; width: 46px; font-size: 11px; color: var(--faint); }
 .palette-empty { padding: 8px; }
+.seg.seg3 { grid-template-columns: repeat(3, 1fr); }

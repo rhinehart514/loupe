@@ -96,6 +96,7 @@ export default {
       group: z.string().optional().describe('Flow / surface this frame belongs to; frames in a flow share a row'),
       target: z.string().optional().describe('Target name (default "main"); add worktrees with loupe_add_target'),
       viewport: z.enum(['desktop', 'laptop', 'tablet', 'mobile']).optional(),
+      scheme: z.enum(['light', 'dark']).optional().describe('Force light or dark mode in this frame (default: the app\'s own). Change later with loupe_update { scheme }'),
       width: z.number().int().optional(),
       height: z.number().int().optional(),
       after: z.string().optional().describe('Place right of this frame id and link to it. "#0" refers to the first frame in this same call'),

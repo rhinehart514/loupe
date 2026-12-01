@@ -53,6 +53,57 @@
       react: reactInfo(el),
     };
   }
+  // ---------- light / dark per frame ----------
+  // An iframe can't be given its own prefers-color-scheme, so force it from inside: the root's
+  // color-scheme (light-dark(), form controls), media rules rewritten to match, matchMedia
+  // answering the same, and a .dark class for apps whose CSS uses one. Re-applied when styles
+  // change (HMR). Nothing touches <html>'s attributes before React hydrates: color-scheme goes
+  // in an adopted stylesheet, and the class waits for load.
+  let scheme = null;
+  const mediaOrig = new WeakMap();
+  const SCHEME_RE = /\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/gi;
+  const rewrite = (text) => (scheme ? text.replace(SCHEME_RE, (_, s) => (s.toLowerCase() === scheme ? '(min-width: 0px)' : '(max-width: -1px)')) : text);
+  let usesDarkClass = false;
+  const rootSheet = new CSSStyleSheet();
+  function applyRules(rules) {
+    for (const r of rules) {
+      if (r.media && r.cssRules) {
+        if (!mediaOrig.has(r)) { if (!/prefers-color-scheme/i.test(r.media.mediaText)) { applyRules(r.cssRules); continue; } mediaOrig.set(r, r.media.mediaText); }
+        const want = rewrite(mediaOrig.get(r));
+        if (r.media.mediaText !== want) r.media.mediaText = want;
+        applyRules(r.cssRules);
+      } else if (r.cssRules) applyRules(r.cssRules);
+      else if (!usesDarkClass && /\.dark\b/.test(r.selectorText ?? '')) usesDarkClass = true;
+    }
+  }
+  const afterLoad = (fn) => (document.readyState === 'complete' ? setTimeout(fn, 300) : addEventListener('load', () => setTimeout(fn, 300), { once: true }));
+  function applyScheme() {
+    rootSheet.replaceSync(scheme ? `:root { color-scheme: ${scheme} !important; }` : '');
+    if (!document.adoptedStyleSheets.includes(rootSheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, rootSheet];
+    for (const sheet of document.styleSheets) {
+      let rules;
+      try { rules = sheet.cssRules; } catch { continue; } // cross-origin sheet: can't be read
+      applyRules(rules);
+    }
+    if (usesDarkClass) afterLoad(() => { if (scheme) document.documentElement.classList.toggle('dark', scheme === 'dark'); });
+  }
+  const realMatchMedia = window.matchMedia.bind(window);
+  window.matchMedia = (q) => realMatchMedia(rewrite(String(q)));
+  // Only once a frame has been forced: new or changed styles in <head> (hot reload) get the
+  // same treatment.
+  let schemeObserver = null;
+  let schemeTimer;
+  window.__loupeScheme = (s) => {
+    const was = scheme;
+    scheme = s === 'dark' || s === 'light' ? s : null;
+    if (!schemeObserver && scheme && document.head) {
+      schemeObserver = new MutationObserver(() => { clearTimeout(schemeTimer); schemeTimer = setTimeout(applyScheme, 30); });
+      schemeObserver.observe(document.head, { childList: true, subtree: true, characterData: true });
+    }
+    if (!scheme && was === 'dark' && usesDarkClass) document.documentElement.classList.remove('dark');
+    applyScheme();
+  };
+
   // A bad selector throws, so agents see why (page.evaluate passes the error on).
   window.__loupeSource = (sel) => sourceInfo(typeof sel === 'string' ? document.querySelector(sel) : sel);
 
@@ -407,6 +458,8 @@
       if (!picking()) { highlight(null); clearMeasure(); }
       if (mode !== 'inspect') picked = null;
       if (pickedBox) outlinePicked();
+    } else if (m.type === 'scheme') {
+      window.__loupeScheme(m.scheme);
     } else if (m.type === 'inspect-again') {
       // After a source edit hot-reloads, find the element again and send fresh info.
       const el = m.selector && document.querySelector(m.selector);

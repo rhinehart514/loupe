@@ -8,7 +8,7 @@ export const els = new Map(); // id -> element record { kind, root, ... }
 // ---------- stills: pick a size by on-screen width ----------
 const STILL_SIZES = [320, 960];
 const hashKey = (f) => {
-  const str = JSON.stringify([f.target, f.path, f.width, f.height, f.steps ?? []]);
+  const str = JSON.stringify([f.target, f.path, f.width, f.height, f.steps ?? [], f.scheme ?? null]);
   let x = 5381;
   for (let i = 0; i < str.length; i += 1) x = ((x << 5) + x + str.charCodeAt(i)) | 0;
   return (x >>> 0).toString(36);

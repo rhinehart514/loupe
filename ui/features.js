@@ -3,3 +3,4 @@
 // import './features/example.js';
 import './features/source.js';
 import './features/palette.js';
+import './features/theme.js';
