@@ -40,10 +40,19 @@ export default {
     });
 
     // { name, value, selector? }: rewrite the declaration the running app uses.
-    route('POST', '/api/tokens', ({ body }) => {
+    // A person's change is a step in their undo history; an agent's isn't.
+    route('POST', '/api/tokens', ({ body, req }) => {
       if (!/^--[\w-]+$/.test(body.name ?? '')) throw new Error('name must be a custom property, e.g. --color-accent');
       if (typeof body.value !== 'string' || !body.value.trim() || /[;{}]/.test(body.value)) throw new Error('value must be a CSS value without ; { }');
-      return index.setToken(body.name, body.value.trim(), body.selector, body.declared);
+      const r = index.setToken(body.name, body.value.trim(), body.selector, body.declared);
+      if (r.from !== r.to && req.headers['x-loupe-actor'] === 'human') {
+        const sel = r.undo.selector;
+        store.recordEffect(`Change ${r.name}`, {
+          undo: () => index.setToken(r.name, r.from, sel, r.to),
+          redo: () => index.setToken(r.name, r.to, sel, r.from),
+        });
+      }
+      return r;
     });
   },
 

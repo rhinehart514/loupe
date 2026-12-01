@@ -8,7 +8,7 @@ import { select, selectedBoxes } from './selection.js';
 import { patch, removeItem, removeItems, runJob, addVariant } from './actions.js';
 import { zoomToItems } from './view.js';
 import { reloadFrame } from './frames.js';
-import { startRecording, stopRecording, captureState } from './recording.js';
+import { captureState } from './recording.js';
 import { playFlow } from './player.js';
 import { toast } from './toast.js';
 
@@ -141,7 +141,7 @@ registerInspectorSection({
   render: (f) => {
     const outs = state.board.edges.filter((e) => e.from === f.id);
     const ins = state.board.edges.filter((e) => e.to === f.id);
-    const recording = state.rec?.frameId === f.id;
+    const using = state.rec?.frameId === f.id;
     const edgeRow = (e, dir) => {
       const other = frameById(dir === 'out' ? e.to : e.from);
       return h('div', { class: 'edgerow' },
@@ -152,10 +152,9 @@ registerInspectorSection({
         h('button', { class: 'link', onclick: () => select(e.id) }, 'Edit'));
     };
     return section(['Flow', h('span', { class: 'aside' }, `${ins.length} in · ${outs.length} out`)],
-      ins.length || outs.length ? h('div', { class: 'edgelist' }, ins.map((e) => edgeRow(e, 'in')), outs.map((e) => edgeRow(e, 'out'))) : h('p', { class: 'hint' }, 'Record from here: click through the live app and each new screen lands to the right, linked by what you clicked.'),
+      ins.length || outs.length ? h('div', { class: 'edgelist' }, ins.map((e) => edgeRow(e, 'in')), outs.map((e) => edgeRow(e, 'out'))) : h('p', { class: 'hint' }, 'Double-click to use it live: each new screen lands to the right, linked by what you clicked. Keep the ones you want.'),
       h('div', { class: 'btns' },
-        h('button', { class: `btn ${recording ? 'primary' : 'rec'}`, style: recording ? 'background:var(--record)' : '', onclick: () => (recording ? stopRecording() : startRecording(f.id)) }, icon('record', 14, 22), recording ? 'Stop' : 'Record flow'),
-        recording ? h('button', { class: 'btn', onclick: captureState, title: '⌘S' }, icon('camera'), 'Capture state') : null,
+        using ? h('button', { class: 'btn', onclick: captureState, title: '⌘S' }, icon('camera'), 'Capture state') : null,
         ins.length || outs.length ? h('button', { class: 'btn', onclick: () => playFlow(f.id), title: 'P' }, icon('play'), 'Play flow') : null,
         h('button', { class: 'btn', onclick: () => addVariant(f.id) }, icon('plus'), 'Variant')),
       f.steps?.length ? h('div', { class: 'steps' }, h('span', { class: 'hint' }, 'Reached by'), h('ol', {}, f.steps.map((st) => h('li', {}, st.label ?? `${st.do}${st.selector ? ` ${st.selector}` : ''}${st.text ? ` “${st.text}”` : ''}`)))) : null);

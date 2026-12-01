@@ -149,7 +149,7 @@ All in `ui/registry.js`. Call them at import time.
 | | |
 | --- | --- |
 | `registerInspectorSection({ id, kinds, order, render(item, { kind }) })` | kinds: `frame`, `ref`, `edge`, `comment`, `board` (nothing selected), `multi` (several). Return a node, nodes or null. Core sections are `frame.identity` 100, `frame.source` 200, `frame.size` 300, `frame.flow` 400, `frame.references` 500, `frame.ask` 600, `frame.note` 700, `frame.delete` 1000, and similar for the others. Registering an existing id replaces it; `render: () => null` removes it |
-| `registerToolbarItem({ id, order, render() })` | rendered on tool, recording and history changes; call `renderToolbar()` to refresh. Core: tools 100–103, record 200, new frame 300, undo/redo 400, zoom 900, perf 1000 |
+| `registerToolbarItem({ id, order, render() })` | rendered on tool, recording and history changes; call `renderToolbar()` to refresh. Core: tools 100–102, new frame 300, undo/redo 400, zoom 900, perf 1000 |
 | `registerOverlay({ id, space: 'world' \| 'screen', mount(el) })` | a layer that pans and zooms with frames (world coordinates) or sits above them in canvas pixels. Subscribe to `view` / `ops` yourself. Lenses are overlays |
 | `registerLeftTab({ id, label, order, mount(el) })` | core: `layers` 100, `comments` 200, `agents` 300. Same id replaces. A `#<id>-count` badge sits in the tab |
 | `registerKey({ key, mod?, shift?, when?(e), run(e), label?, hint? })` | runs before built-ins; with a label it shows in the ⌘P palette |

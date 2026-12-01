@@ -12,6 +12,7 @@ import { stack, launchBrowser } from './harness.mjs';
 const until = async (fn, ms = 8000) => { const t = Date.now(); for (;;) { const v = await fn().catch(() => null); if (v) return v; if (Date.now() - t > ms) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 100)); } };
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const shot = (name) => process.env.LOUPE_SHOTS && page.screenshot({ path: path.join(process.env.LOUPE_SHOTS, `${name}.png`) });
 
 function repo(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'loupe-src-'));
@@ -147,27 +148,69 @@ const clickIn = (sel) => page.frameLocator(`iframe[name="${frame.id}"]`).locator
   el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: r.left + 5, clientY: r.top + 5 }));
 });
 
+const DEMO_SRC = () => fs.readFileSync(path.join(HERE, '..', 'demo', 'server.mjs'), 'utf8');
+const SRC = () => fs.readFileSync(path.join(root, 'server.mjs'), 'utf8');
+const textField = () => page.locator('.elpanel label.field:has-text("Text") input');
+const boardNow = async () => (await s.loupe.api('GET', '/api/board')).board;
+let scratch;
+
 test('click an element in the selected frame: its source line, and its text changed in the file', async () => {
+  // A canvas action first, so ⌘Z below has something else it could wrongly undo.
+  await page.click('#canvas', { position: { x: 5, y: 5 } });
+  await page.keyboard.press('f');
+  scratch = await until(async () => (await boardNow()).frames.find((f) => f.id !== frame.id && f.path === '/'));
+
   await page.click('.row:has-text("Projects")');
   await page.waitForTimeout(500);
   await clickIn('h1');
   await page.waitForSelector('.elpanel .drift code:has-text("server.mjs:")');
   const where = await page.locator('.elpanel .drift code').textContent();
   const line = Number(where.split(':')[1]);
-  assert.match(fs.readFileSync(path.join(root, 'server.mjs'), 'utf8').split('\n')[line - 1], /<h1>Projects<\/h1>/);
+  assert.match(SRC().split('\n')[line - 1], /<h1>Projects<\/h1>/);
 
-  const text = page.locator('.elpanel label.field:has-text("Text") input');
-  await text.fill('All projects');
-  await text.press('Enter');
+  await textField().fill('All projects');
+  await textField().press('Enter');
   await page.waitForFunction(() => document.querySelector('#toasts')?.textContent.includes('Saved to server.mjs'));
-  const src = fs.readFileSync(path.join(root, 'server.mjs'), 'utf8');
-  assert.match(src, /<h1>All projects<\/h1>/);
-  assert.match(src, /data-link>Projects<\/a>/, 'the nav link with the same word is untouched');
+  assert.match(SRC(), /<h1>All projects<\/h1>/);
+  assert.match(SRC(), /data-link>Projects<\/a>/, 'the nav link with the same word is untouched');
+  assert.equal(await page.locator('.elpanel button:has-text("Undo last edit")').count(), 0, '⌘Z undoes it; no button');
+  await shot('canvas-element-panel');
+});
 
-  await page.click('.elpanel button:has-text("Undo last edit")');
-  await page.waitForFunction(() => document.querySelector('#toasts')?.textContent.includes('Reverted'));
-  assert.equal(fs.readFileSync(path.join(root, 'server.mjs'), 'utf8'), fs.readFileSync(path.join(HERE, '..', 'demo', 'server.mjs'), 'utf8'));
-  assert.equal(await text.inputValue(), 'Projects', 'the field shows the reverted text');
+test('after a save the panel keeps the new text until the frame reloads (no re-read on a timer)', async () => {
+  // The demo app never hot-reloads, so the frame still shows the old text. A re-read on a
+  // timer puts "Projects" back in the field.
+  await page.waitForTimeout(1600);
+  assert.equal(await textField().inputValue(), 'All projects');
+  assert.equal(await page.locator('.elpanel .drift code:has-text("server.mjs:")').count(), 1);
+  assert.equal(await page.locator('.elpanel :text("No source line matches")').count(), 0);
+});
+
+test('⌘Z undoes the source edit, not the canvas action before it; ⇧⌘Z re-applies it', async () => {
+  await page.locator('#canvas').focus();
+  await page.keyboard.press('Meta+z');
+  await until(async () => SRC() === DEMO_SRC());
+  assert.ok((await boardNow()).frames.some((f) => f.id === scratch.id), 'the frame added before is still there');
+  await until(async () => (await textField().inputValue()) === 'Projects');
+
+  await page.keyboard.press('Meta+Shift+z');
+  await until(async () => /<h1>All projects<\/h1>/.test(SRC()));
+  await until(async () => (await textField().inputValue()) === 'All projects');
+});
+
+test('when the frame reloads, the panel reads the element again', async () => {
+  // The demo serves the page it started with, so a reload shows the old text: proof it re-read.
+  await page.frameLocator(`iframe[name="${frame.id}"]`).locator('body').evaluate(() => location.reload());
+  await until(async () => (await textField().inputValue()) === 'Projects');
+
+  await page.locator('#canvas').focus();
+  await page.keyboard.press('Meta+z');
+  await until(async () => SRC() === DEMO_SRC());
+  // Agents' edits stay out of your history: the next ⌘Z would be the frame you added.
+  const r = await s.loupe.api('POST', '/api/source/edit', { file: 'server.mjs', line: 1, from: 'A tiny SPA', to: 'A small SPA' });
+  await s.loupe.api('POST', '/api/source/edit', r.undo);
+  assert.equal(SRC(), DEMO_SRC());
+  assert.equal(await page.evaluate(() => loupe.state.history.undo), 'Add frame');
 
   await page.keyboard.press('Escape');
   await page.waitForSelector('.elpanel', { state: 'detached' });

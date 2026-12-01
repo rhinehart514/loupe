@@ -1,6 +1,6 @@
 // Frames and references on the canvas: keyed DOM records, live iframes, stills, lanes.
 import { h, fill, world, $, dropIframe } from './dom.js';
-import { state, on, api, frameById, refById, runningJobs, srcFor, originFor } from './state.js';
+import { state, on, emit, api, frameById, refById, runningJobs, srcFor, originFor } from './state.js';
 import { registry } from './registry.js';
 
 export const els = new Map(); // id -> element record { kind, root, ... }
@@ -43,8 +43,9 @@ export function updateStill(f, rec = els.get(f.id)) {
 // them, a click opens the element panel next to it. Double-click uses the app instead.
 export const pointing = (id) => state.tool === 'move' && state.sel === id && state.selection.size === 1 && state.live !== id && state.rec?.frameId !== id;
 
+// Using a frame live records what you do there (recording.js).
 export function frameMode(id) {
-  if (state.rec?.frameId === id) return 'record';
+  if (state.rec?.frameId === id || state.live === id || state.tool === 'interact') return 'record';
   if (pointing(id)) return 'inspect';
   return 'idle';
 }
@@ -62,7 +63,7 @@ export const postModes = () => { for (const [id, rec] of els) if (rec.iframe) po
 export function frameClasses(f, rec) {
   const interactive = state.tool === 'interact' || pointing(f.id) || state.live === f.id || state.rec?.frameId === f.id;
   const live = rec?.iframe && rec.ready && interactive;
-  return ['frame', live && 'live', rec?.ready && 'ready', rec?.iframe && !rec.ready && 'loading', state.selection.has(f.id) && 'sel', state.hover === f.id && 'hover', state.rec?.frameId === f.id && 'recording'].filter(Boolean).join(' ');
+  return ['frame', live && 'live', rec?.ready && 'ready', rec?.iframe && !rec.ready && 'loading', state.selection.has(f.id) && 'sel', state.hover === f.id && 'hover', f.pending && state.rec?.frameId !== f.id && 'pending'].filter(Boolean).join(' ');
 }
 export function refreshClasses(id) {
   const rec = els.get(id);
@@ -135,7 +136,9 @@ export function renderFrameLabel(f, rec = els.get(f.id)) {
   const loc = state.locations.get(f.id);
   const drift = loc && loc !== f.path && state.rec?.frameId !== f.id;
   fill(rec.label,
-    state.rec?.frameId === f.id ? h('span', { class: 'tag' }, 'REC') : state.live === f.id ? h('span', { class: 'tag live' }, 'Live') : null,
+    state.live === f.id || state.rec?.frameId === f.id ? h('span', { class: 'tag live' }, 'Live') : null,
+    // Made while using a frame live: Keep (or a click on the frame) makes it stay.
+    f.pending ? h('button', { class: 'keep', onpointerdown: (e) => e.stopPropagation(), onclick: () => emit('keep', f.id) }, 'Keep') : null,
     runningJobs().some((j) => j.frameId === f.id) ? h('span', { class: 'tag agent' }, 'Agent') : null,
     registry.frameBadges.map((b) => b.render(f)),
     h('span', { class: 't' }, f.name),

@@ -2,7 +2,7 @@
 // the file and line that render it, its text and classes (edited in place, written to the
 // source, the frame hot-reloads), the tokens it uses, and one box to comment or ask an agent
 // about exactly this element. Agents do the same with loupe_source / loupe_edit_source.
-import { h, icon, overlay } from '../dom.js';
+import { h, overlay } from '../dom.js';
 import { state, on, api, frameById } from '../state.js';
 import { registerFrameMessage } from '../registry.js';
 import { field, input } from '../inspector.js';
@@ -11,7 +11,7 @@ import { closePop, placePop } from '../comments.js';
 import { toast } from '../toast.js';
 import { askBox } from './ask.js';
 
-// { frameId, selector, path, point, element, located, at, error, undo }
+// { frameId, selector, path, point, element, located, at, error, expect }
 let picked = null;
 
 const isOpen = () => state.pop?.element && picked;
@@ -26,14 +26,47 @@ async function locate(p) {
 
 registerFrameMessage('inspect', (m, f) => {
   const again = m.again && picked?.frameId === f.id && picked.selector === m.selector;
+  // After a save, a re-read that still shows the old value is the frame before hot reload.
+  const x = again && picked.expect;
+  if (x && m.source?.[x.key] !== x.value) return true;
   const p = {
     frameId: f.id, selector: m.selector, path: m.path, point: again ? picked.point : m.point,
-    element: { ...m.source, rect: m.element?.rect, role: m.element?.role }, located: null, at: 0, undo: again ? picked.undo : null,
+    element: { ...m.source, rect: m.element?.rect, role: m.element?.role }, located: null, at: 0,
   };
   picked = p;
   open(f);
   locate(p);
   return true;
+});
+
+// After a save, read the element again once the frame shows the change: when it reloads
+// (its hello), or, for hot reload that keeps the page, when a re-read finds the new value.
+function rereadWhenShown(p, key, value) {
+  p.expect = { key, value };
+  const t0 = Date.now();
+  const poll = () => {
+    if (picked !== p || Date.now() - t0 > 10000) return;
+    postTo(p.frameId, { type: 'inspect-again', selector: p.selector });
+    setTimeout(poll, 700);
+  };
+  setTimeout(poll, 700);
+}
+registerFrameMessage('hello', (_m, f) => {
+  if (picked?.frameId !== f.id) return;
+  picked.expect = null;
+  // After core handling, which tells the new page its mode.
+  setTimeout(() => picked?.frameId === f.id && postTo(f.id, { type: 'inspect-again', selector: picked.selector }));
+});
+
+// ⌘Z / ⇧⌘Z of a source edit: show the text or classes it put back.
+on('effect', (e) => {
+  const p = picked;
+  if (!isOpen() || e.from == null || e.name) return;
+  const key = ['text', 'classes'].find((k) => p.element?.[k] === e.from);
+  if (!key) return;
+  p.element[key] = e.to;
+  rereadWhenShown(p, key, e.to);
+  render(true);
 });
 
 function open(f) {
@@ -75,26 +108,10 @@ async function edit(key, to) {
   p.element[key] = to;
   try {
     const r = await api('POST', '/api/source/edit', { file: c.file, line: c.line, from, to });
-    p.undo = { ...r.undo, key };
     c.line = r.line;
     toast(`Saved to ${c.file}:${r.line}`);
-    // Once the dev server hot-reloads, read the element again.
-    setTimeout(() => picked === p && postTo(p.frameId, { type: 'inspect-again', selector: p.selector }), 900);
+    rereadWhenShown(p, key, to);
   } catch (e) { p.element[key] = from; toast(e.message); }
-  if (picked === p) render(true);
-}
-
-async function undoEdit() {
-  const p = picked;
-  if (!p?.undo) return;
-  const { key, ...undo } = p.undo;
-  try {
-    await api('POST', '/api/source/edit', undo);
-    if (p.element) p.element[key] = undo.to;
-    toast(`Reverted ${p.undo.file}:${p.undo.line}`);
-    p.undo = null;
-    setTimeout(() => picked === p && postTo(p.frameId, { type: 'inspect-again', selector: p.selector }), 900);
-  } catch (e) { toast(e.message); }
   if (picked === p) render(true);
 }
 
@@ -196,7 +213,6 @@ function body() {
   }
   const tokens = located?.tokens ?? [];
   if (tokens.length) out.push(h('div', { class: 'eltokens' }, h('span', { class: 'hint' }, 'Tokens'), tokens.map(tokenRow)));
-  if (picked.undo) out.push(h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: undoEdit }, icon('reload'), 'Undo last edit')));
   const f = frameById(picked.frameId);
   if (f) out.push(askBox({ frame: f, element: el, selector: picked.selector, path: picked.path, point: picked.point }, { onDone: closePop }));
   return out;

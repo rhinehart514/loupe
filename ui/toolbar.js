@@ -5,7 +5,6 @@ import { registry, registerToolbarItem } from './registry.js';
 import { setTool } from './tools.js';
 import { fitAll } from './view.js';
 import { addFrame, undo, redo } from './actions.js';
-import { startRecording, stopRecording } from './recording.js';
 import { updatePerf } from './lod.js';
 
 const bar = $('#toolbar');
@@ -39,7 +38,6 @@ const TOOLS = [
   ['interact', 'Use frames live', 'I', 'interact'],
 ];
 TOOLS.forEach(([id, label, key, ic], i) => registerToolbarItem({ id: `tool.${id}`, order: 100 + i, render: () => toolButton(label, key, ic, state.tool === id, () => setTool(id)) }));
-registerToolbarItem({ id: 'record', order: 200, render: () => toolButton(state.rec ? 'Stop recording' : 'Record a flow from the selected frame', 'R', 'record', !!state.rec, () => (state.rec ? stopRecording() : startRecording(state.sel)), 'rec') });
 registerToolbarItem({ id: 'sep.1', order: 290, render: () => h('span', { class: 'sep' }) });
 registerToolbarItem({ id: 'frame', order: 300, render: () => toolButton('New frame', 'F', 'frame', false, () => addFrame()) });
 registerToolbarItem({
@@ -56,5 +54,5 @@ registerToolbarItem({ id: 'sep.2', order: 800, render: () => h('span', { class: 
 registerToolbarItem({ id: 'zoom', order: 900, render: () => h('button', { class: 'zoom', title: 'Zoom to fit (⇧1)', onclick: fitAll }, `${Math.round(state.view.z * 100)}%`) });
 registerToolbarItem({ id: 'perf', order: 1000, render: () => h('span', { id: 'perf', class: 'perf', title: 'Frames running live vs shown as cached stills' }) });
 
-for (const ev of ['tool', 'rec', 'history', 'snapshot']) on(ev, renderToolbar);
+for (const ev of ['tool', 'history', 'snapshot']) on(ev, renderToolbar);
 on('view', updateZoom);

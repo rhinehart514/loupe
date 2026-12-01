@@ -164,3 +164,53 @@ test('an external edit lands even when the file watcher drops the event', async 
   assert.equal(store.frame('fr_lost').name, 'Lost');
   done();
 });
+
+test('a step with an effect outside the board (a file edit) undoes and redoes in order with canvas steps', () => {
+  const { store, done } = fresh();
+  const f = store.transact(() => store.addFrame({ path: '/a', group: 'G' }), { label: 'Add frame' });
+  let text = 'old';
+  store.recordEffect('Edit text', { undo: () => { text = 'old'; return { from: 'new', to: 'old' }; }, redo: () => { text = 'new'; return { from: 'old', to: 'new' }; } });
+  text = 'new';
+  assert.equal(store.history().undo, 'Edit text');
+  assert.deepEqual(store.undo().effect, { from: 'new', to: 'old' });
+  assert.equal(text, 'old');
+  assert.ok(store.frame(f.id), 'the canvas step before it is untouched');
+  assert.deepEqual(store.redo().effect, { from: 'old', to: 'new' });
+  assert.equal(text, 'new');
+  store.undo();
+  store.undo();
+  assert.ok(!store.board.frames.length, 'then the frame');
+  store.recordEffect('Broken', { undo: () => { throw new Error('file changed'); }, redo: () => {} });
+  assert.throws(() => store.undo(), /Couldn't undo Broken: file changed/);
+  assert.equal(store.history().undo, null, 'a step that can no longer apply leaves history');
+  done();
+});
+
+test('pending frames stay out of history; keeping one is a single step that undo removes', () => {
+  const { store, dir, done } = fresh();
+  const a = store.transact(() => store.addFrame({ path: '/', name: 'Home' }), { undoable: false });
+  const p = store.transact(() => store.addFrame({ after: a.id, path: '/x', pending: true }), { undoable: false });
+  const edge = store.board.edges.find((e) => e.to === p.id);
+  assert.equal(p.pending, true);
+  assert.equal(edge.pending, true);
+  assert.equal(store.history().canUndo, false);
+  store.transact(() => { store.update(a.id, { group: 'Home flow' }); store.update(p.id, { pending: false, group: 'Home flow' }); store.update(edge.id, { pending: false }); }, { label: 'Keep frame' });
+  assert.ok(!('pending' in store.frame(p.id)));
+  store.undo();
+  assert.ok(!store.board.frames.some((f) => f.id === p.id), 'undo removes the kept frame');
+  assert.ok(!store.board.edges.some((e) => e.id === edge.id));
+  assert.equal(store.frame(a.id).group, 'Unsorted');
+  store.redo();
+  assert.equal(store.frame(p.id).group, 'Home flow');
+  assert.ok(!('pending' in store.frame(p.id)));
+  assert.ok(store.board.edges.some((e) => e.id === edge.id && !e.pending));
+  // A pending frame left in board.json (a closed tab) is gone on the next start.
+  store.transact(() => store.addFrame({ after: a.id, path: '/y', pending: true }), { undoable: false });
+  store.close();
+  const again = new Store(dir);
+  assert.deepEqual(again.board.frames.map((f) => f.path).sort(), ['/', '/x']);
+  assert.ok(!again.board.edges.some((e) => e.pending));
+  assert.ok(!JSON.parse(fs.readFileSync(path.join(dir, 'board.json'), 'utf8')).frames.some((f) => f.pending), 'and from the file');
+  again.close();
+  done();
+});

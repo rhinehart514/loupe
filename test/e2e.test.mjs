@@ -41,18 +41,26 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await s?.close(); });
 
-test('recording a click creates a linked step', async () => {
+// Double-click a frame's label: the same handler as double-clicking the frame on the canvas.
+const useLive = async (id) => {
+  await page.dblclick(`.frame[data-id="${id}"] .label .t`);
+  await page.waitForFunction((x) => loupe.state.live === x, id);
+};
+
+test('using a frame live records a click as a pending, linked step', async () => {
   const before = (await board()).frames.length;
   await page.click('.row:has-text("Home")');
   await page.waitForTimeout(400);
-  await page.keyboard.press('r');
-  await page.waitForTimeout(300);
+  await useLive(home.id);
   await page.frameLocator(`iframe[name="${home.id}"]`).locator('button:has-text("See projects")').evaluate((el) => el.click());
   const bd = await until(async () => { const b = await board(); return b.frames.length > before && b; });
   const step = bd.frames.find((f) => f.path === '/projects' && bd.edges.some((e) => e.from === home.id && e.to === f.id));
   assert.ok(step, 'recorded step');
+  assert.equal(step.pending, true, 'pending until kept');
   assert.equal(bd.edges.find((e) => e.to === step.id).label, 'See projects');
-  // Continue the flow from the new frame.
+  assert.equal(await page.evaluate(() => loupe.state.history.canUndo), false, 'no undo step per pending frame');
+  // Live use carries on in the new frame.
+  await page.waitForFunction((x) => loupe.state.live === x, step.id);
   await page.frameLocator(`iframe[name="${step.id}"]`).locator('button:has-text("Add project")').evaluate((el) => el.click());
   const bd2 = await until(async () => { const b = await board(); return b.frames.some((f) => f.path === '/projects/new') && b; });
   assert.equal(bd2.edges.length, 2, 'second step linked');
@@ -79,11 +87,54 @@ test('⌘S captures a state with no URL, and the live frame replays it', async (
   assert.equal(replayed, 'Loupe', 'live frame replayed its steps');
   const capEdge = bd.edges.find((e) => e.to === cap.id);
   assert.equal(capEdge.action?.[0]?.do, 'type', 'edge carries the action to replay');
+  await shot('canvas-live-pending');
+  // Keep the last one: it and every pending frame before it stay, as one undo step.
+  await page.click(`.frame[data-id="${cap.id}"] .label .keep`);
+  bd = await until(async () => { const b = await board(); return !b.frames.some((f) => f.pending) && !b.edges.some((e) => e.pending) && b; });
+  assert.equal(bd.frames.length, 5);
+  await page.waitForFunction(() => loupe.state.history.undo === 'Keep 3 frames');
+  assert.equal(await page.evaluate((x) => loupe.state.live, cap.id), cap.id, 'Keep leaves you in live use');
   await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !loupe.state.live && !loupe.state.rec);
+  assert.equal((await board()).frames.length, 5, 'kept frames stay when you stop');
   await page.waitForTimeout(300);
   await page.keyboard.press('Shift+1');
   await page.waitForTimeout(500);
   await shot('02-recorded');
+});
+
+test('a flow from an Unsorted frame gets its own group; frames you don\'t keep go when you stop; undo removes what Keep kept', async () => {
+  const { frames: [start] } = await s.loupe.api('POST', '/api/frames', { name: 'Start', path: '/' });
+  assert.equal(start.group, 'Unsorted');
+  await page.waitForSelector(`.frame[data-id="${start.id}"]`);
+  await page.click(`.frame[data-id="${start.id}"] .label .t`);
+  await useLive(start.id);
+  await page.frameLocator(`iframe[name="${start.id}"]`).locator('button:has-text("See projects")').evaluate((el) => el.click());
+  const one = await until(async () => (await board()).frames.find((f) => f.pending && f.path === '/projects'));
+  await page.waitForFunction((x) => loupe.state.live === x, one.id);
+  await page.frameLocator(`iframe[name="${one.id}"]`).locator('button:has-text("Add project")').evaluate((el) => el.click());
+  const two = await until(async () => (await board()).frames.find((f) => f.pending && f.path === '/projects/new'));
+  await page.locator('#canvas').focus();
+  await page.keyboard.press('Shift+1');
+  await page.waitForTimeout(500);
+  // Clicking a pending frame keeps it (and selecting it ends live use: the other one goes).
+  await page.click(`.frame[data-id="${one.id}"] .shield`);
+  const bd = await until(async () => { const b = await board(); return !b.frames.some((f) => f.id === two.id) && b.frames.find((f) => f.id === one.id && !f.pending) && b; });
+  assert.equal(bd.frames.find((f) => f.id === start.id).group, 'Start flow');
+  assert.equal(bd.frames.find((f) => f.id === one.id).group, 'Start flow');
+  assert.ok(bd.edges.some((e) => e.from === start.id && e.to === one.id && !e.pending));
+  assert.equal(await page.evaluate(() => loupe.state.live), null);
+
+  await page.waitForFunction(() => loupe.state.history.undo === 'Keep frame');
+  await page.keyboard.press('Meta+z');
+  const undone = await until(async () => { const b = await board(); return !b.frames.some((f) => f.id === one.id) && b; });
+  assert.equal(undone.frames.find((f) => f.id === start.id).group, 'Unsorted');
+  assert.ok(!undone.edges.some((e) => e.to === one.id));
+  await page.keyboard.press('Meta+Shift+z');
+  await until(async () => (await board()).frames.find((f) => f.id === one.id && !f.pending && f.group === 'Start flow'));
+  await page.keyboard.press('Meta+z');
+  await until(async () => !(await board()).frames.some((f) => f.id === one.id));
+  await s.loupe.api('POST', '/api/batch', { ops: [{ op: 'remove', id: start.id }] });
 });
 
 test('play flow runs every step', async () => {
@@ -115,6 +166,10 @@ test('a comment pins to the element you clicked', async () => {
   assert.equal(c.element.tag, 'h1');
   assert.match(c.selector, /h1/);
   assert.equal(c.text, 'Empty profile needs a first action, not "Nothing here yet."');
+  // The pin sits on the element's top-right corner, not on the text where you clicked.
+  const r = c.element.rect;
+  assert.deepEqual([c.dx, c.dy], [Math.round(Math.min(r.x + r.width, prof.width - 26)), Math.round(Math.max(r.y, 26))]);
+  assert.ok(c.dx > r.x + 10 + 100, 'away from the click point');
   await page.keyboard.press('Escape');
   await page.waitForSelector(`.pin[data-comment="${c.id}"]`);
   await page.click('.row:has-text("Profile")');

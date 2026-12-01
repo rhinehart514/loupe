@@ -24,11 +24,21 @@ export function askBox(target, { onDone } = {}) {
   const ta = h('textarea', { class: 'input', rows: 2, spellcheck: 'true', placeholder: onElement ? 'Comment, or ask an agent to change this' : 'Ask an agent about this screen' }, d.text);
   ta.addEventListener('input', () => { d.text = ta.value; });
 
+  // The pin sits on the element's top-right corner (it grows up and right from there), so it
+  // doesn't cover the text you clicked; clamped inside the frame.
+  const pinAt = () => {
+    const r = target.element.rect;
+    const { width, height } = target.frame;
+    const clamp = (v, lo, hi) => Math.round(Math.min(Math.max(v, lo), hi));
+    if (!r) return { dx: clamp(target.point?.x ?? 24, 0, width - 26), dy: clamp(target.point?.y ?? 24, 26, height) };
+    return { dx: clamp(r.x + r.width, 0, width - 26), dy: clamp(r.y, 26, height) };
+  };
+
   const comment = async (text) => api('POST', '/api/comments', {
     // The board keeps what a note is about, not everything the panel read about the element.
     frameId: target.frame.id, path: target.path, selector: target.selector,
     element: { tag: target.element.tag, text: (target.element.text ?? '').slice(0, 140), role: target.element.role ?? null, classes: (target.element.classes ?? '').slice(0, 160), rect: target.element.rect },
-    dx: Math.round(target.point?.x ?? target.element.rect?.x ?? 24), dy: Math.round(target.point?.y ?? target.element.rect?.y ?? 24), text,
+    ...pinAt(), text,
   });
 
   async function run(kind) {

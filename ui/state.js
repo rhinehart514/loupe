@@ -18,7 +18,6 @@ export const state = {
   rec: null, // { frameId, actions, lastAction, steps, busy }
   locations: new Map(),
   tab: 'layers',
-  showResolved: false,
   collapsed: new Set(),
   pop: null, // { el, wx, wy, commentId? }
   dragging: null, // Set of ids being dragged

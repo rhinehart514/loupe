@@ -63,11 +63,15 @@ export class Store extends EventEmitter {
     fs.mkdirSync(this.refsDir, { recursive: true });
     this.board = this.#read() ?? empty();
     this.lastWritten = JSON.stringify(this.board, null, 2);
+    // Pending frames belong to a live session, and none survives a restart.
+    const stale = this.board.frames.some((f) => f.pending) || this.board.edges.some((e) => e.pending);
+    this.board.frames = this.board.frames.filter((f) => !f.pending);
+    this.board.edges = this.board.edges.filter((e) => !e.pending);
     this.version = 0;
     this.undoStack = [];
     this.redoStack = [];
     this.#snapshotShadow();
-    if (!fs.existsSync(this.file)) this.#write();
+    if (!fs.existsSync(this.file) || stale) this.#write();
     this.#gcRefs();
     this.#watch();
   }
@@ -233,10 +237,32 @@ export class Store extends EventEmitter {
 
   #record({ ops, inverse, label }) {
     const keep = (o) => o.kind === 'board' ? false : KINDS.get(o.kind)?.undoable;
-    const fwd = ops.filter(keep);
-    const inv = inverse.filter(keep);
+    // Pending items (frames a live session made, never in history) become real when kept:
+    // that step adds them, so undoing it removes them instead of making them pending again.
+    const back = inverse.slice().reverse(); // back[i] undoes ops[i]
+    const kept = (o) => o.op === 'update' && o.unset?.includes('pending');
+    const fwd = [];
+    const inv = [];
+    ops.forEach((o, i) => {
+      if (!keep(o)) return;
+      if (!kept(o)) { fwd.push(o); inv.unshift(back[i]); return; }
+      const list = this.board[o.kind];
+      const index = list.findIndex((x) => x.id === o.id);
+      fwd.push({ op: 'add', kind: o.kind, id: o.id, value: clone(list[index]), index });
+      inv.unshift({ op: 'remove', kind: o.kind, id: o.id });
+    });
     if (!fwd.length) return;
-    this.undoStack.push({ ops: fwd, inverse: inv, label, at: Date.now() });
+    this.#push({ ops: fwd, inverse: inv, label });
+  }
+
+  // A step whose effect lives outside the board, like a source file edit by a person.
+  // undo() and redo() run its functions; what they return comes back as `effect`.
+  recordEffect(label, { undo, redo }) {
+    this.#push({ ops: [], inverse: [], effect: { inverse: undo, ops: redo }, label });
+  }
+
+  #push(entry) {
+    this.undoStack.push({ ...entry, at: Date.now() });
     if (this.undoStack.length > UNDO_MAX) this.undoStack.shift();
     this.redoStack = [];
     this.emit('history', this.history());
@@ -267,12 +293,20 @@ export class Store extends EventEmitter {
   #travel(from, to, side) {
     const entry = from.pop();
     if (!entry) return { ok: false, canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0 };
+    let effect;
+    try {
+      effect = entry.effect?.[side]();
+    } catch (e) {
+      // The file changed under it: this step can't be replayed, so it leaves history.
+      this.emit('history', this.history());
+      throw new Error(`Couldn't ${side === 'inverse' ? 'undo' : 'redo'} ${entry.label}: ${e.message}`);
+    }
     this.commit();
     this.applyOps(entry[side]);
     this.commit();
     to.push(entry);
     this.emit('history', this.history());
-    return { ok: true, label: entry.label, canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0 };
+    return { ok: true, label: entry.label, ...(effect ? { effect } : {}), canUndo: this.undoStack.length > 0, canRedo: this.redoStack.length > 0 };
   }
 
   history() {
@@ -400,10 +434,15 @@ export class Store extends EventEmitter {
       ...(input.note ? { note: input.note } : {}),
       ...(input.steps?.length ? { steps: input.steps } : {}),
       ...(input.scheme === 'dark' || input.scheme === 'light' ? { scheme: input.scheme } : {}),
+      // Made while you use a frame live: gone when you stop, unless you keep it.
+      ...(input.pending ? { pending: true } : {}),
     };
     this.board.frames.push(frame);
     if (frame.lane) this.reflow(this.#anchorOf(frame));
-    if (input.after) this.link(input.after, frame.id, input.via ?? '', input.action);
+    if (input.after) {
+      const edge = this.link(input.after, frame.id, input.via ?? '', input.action);
+      if (frame.pending) edge.pending = true;
+    }
     return frame;
   }
 
@@ -420,6 +459,7 @@ export class Store extends EventEmitter {
     if (!hit) throw new Error(`No item ${itemId}`);
     const { id: _ignored, ...rest } = patch ?? {};
     Object.assign(hit.item, rest);
+    if (rest.pending === false) delete hit.item.pending; // kept: an ordinary item now
     if (hit.item.lane && ('height' in rest || 'width' in rest)) this.reflow(this.#anchorOf(hit.item));
     return hit.item;
   }

@@ -34,7 +34,7 @@ export function playFlow(id) {
   const f = id && frameById(id);
   if (!f) return toast('Select a frame in a flow to play it');
   const chain = flowChain(id);
-  if (chain.length < 2) return toast('This frame has no flow to play yet. Record one with R.');
+  if (chain.length < 2) return toast('This frame has no flow to play yet. Double-click it to use it live; each new screen you reach lands to the right.');
   closePlayer();
   const first = chain[0].frame;
   const iframe = h('iframe', { title: 'Flow player' });

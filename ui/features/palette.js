@@ -7,7 +7,7 @@ import { select } from '../selection.js';
 import { setTool } from '../tools.js';
 import { fitAll, zoomToItems } from '../view.js';
 import { addFrame, addVariant, undo, redo } from '../actions.js';
-import { startRecording, stopRecording } from '../recording.js';
+import { captureState } from '../recording.js';
 import { playFlow } from '../player.js';
 import { openThread } from '../comments.js';
 
@@ -17,7 +17,7 @@ const ACTIONS = () => [
   ['Move', 'V', () => setTool('move')],
   ['Hand', 'H', () => setTool('hand')],
   ['Use frames live', 'I', () => setTool('interact')],
-  [state.rec ? 'Stop recording' : 'Record a flow from the selected frame', 'R', () => (state.rec ? stopRecording() : startRecording(state.sel)), () => state.rec || frameSel()],
+  ['Capture state', '⌘S', captureState, () => state.rec],
   ['Play flow', 'P', () => playFlow(state.sel), frameSel],
   ['New frame', 'F', () => addFrame()],
   ['Variant of selected frame', '⌘D', () => addVariant(state.sel), frameSel],
@@ -79,6 +79,13 @@ function show(mode) {
     const q = inputEl.value.trim().toLowerCase();
     open.shown = items.map((it) => ({ it, s: score(q, `${it.label} ${it.hint ?? ''} ${it.sub ?? ''}`) }))
       .filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 50).map((x) => x.it);
+    // A path ("/settings", or "settings" when nothing matches) can be a new frame.
+    const p = inputEl.value.trim();
+    const pathLike = mode !== 'find' && (p.startsWith('/') || (!open.shown.length && /^[\w-]+(\/[\w-]*)*$/.test(p)));
+    if (pathLike && !/\s/.test(p)) {
+      const path = p.startsWith('/') ? p : `/${p}`;
+      open.shown.unshift({ kind: 'action', label: `New frame at ${path}`, hint: 'F', run: () => addFrame({ path }) });
+    }
     open.at = Math.min(open.at, Math.max(0, open.shown.length - 1));
     list.replaceChildren(...(open.shown.length ? open.shown.map((it, i) => h('div', {
       class: 'palette-row', role: 'option', 'aria-selected': String(i === open.at),

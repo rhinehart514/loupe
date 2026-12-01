@@ -23,7 +23,15 @@ export default {
     });
 
     // The repo's file watch (server.mjs) refreshes warm pages and stills after the write.
-    route('POST', '/api/source/edit', ({ body }) => index.edit(body));
+    // A person's edit is a step in their undo history, like a canvas edit; an agent's isn't.
+    route('POST', '/api/source/edit', ({ body, req }) => {
+      const r = index.edit(body);
+      if (!r.unchanged && req.headers['x-loupe-actor'] === 'human') {
+        const fwd = { file: r.file, line: r.line, from: r.from, to: r.to };
+        store.recordEffect(`Edit ${r.file.split('/').pop()}:${r.line}`, { undo: () => index.edit(r.undo), redo: () => index.edit(fwd) });
+      }
+      return r;
+    });
   },
 
   mcp({ tool, call, text, z }) {
