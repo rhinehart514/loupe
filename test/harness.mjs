@@ -69,7 +69,7 @@ export async function startLoupe({ target, board, root = 'demo', env = {}, args 
   for (let attempt = 0; ; attempt += 1) {
     const port = await freePort();
     try {
-      const { proc } = await run(['bin/loupe.mjs', '--target', target, '--root', root, '--board', dir, '--port', String(port), '--name', 'Test', ...args], {
+      const { proc } = await run(['bin/loupe.mjs', ...(target ? ['--target', target] : []), '--root', root, '--board', dir, '--port', String(port), '--name', 'Test', ...args], {
         ready: /Loupe\s+(http\S+)/, name: 'loupe', env: { LOUPE_CLAUDE: '/nonexistent/claude', ...env },
       });
       const url = `http://localhost:${port}`;
