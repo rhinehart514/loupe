@@ -89,6 +89,14 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
   // ---------- targets ----------
   // Features can see every proxied request (to mock the network, say) and every HTML page.
   const proxyHooks = { request: [], html: [] };
+  // Take the canvas port before starting target proxies, so no other process (another Loupe
+  // scanning for proxy ports, a parallel test) can grab it while we start up. Requests are
+  // handled once the handler is attached below.
+  const server = http.createServer();
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, resolve);
+  });
   let nextPort = port + 1;
 
   async function startTarget(tname, url) {
@@ -227,7 +235,7 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
   }
 
   // ---------- HTTP ----------
-  const server = http.createServer(async (req, res) => {
+  server.on('request', async (req, res) => {
     const url = new URL(req.url, uiOrigin);
     try {
       if (url.pathname === '/events') {
@@ -270,11 +278,6 @@ export async function startLoupe({ root, board, target, port = 4400, name }) {
       res.writeHead(400, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ error: err.message }));
     }
-  });
-
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, resolve);
   });
 
   return {
