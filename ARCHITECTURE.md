@@ -151,7 +151,7 @@ All in `ui/registry.js`. Call them at import time.
 | `registerToolbarItem({ id, order, render() })` | rendered on tool, recording and history changes; call `renderToolbar()` to refresh. Core: tools 100–103, record 200, new frame 300, undo/redo 400, zoom 900, perf 1000 |
 | `registerOverlay({ id, space: 'world' \| 'screen', mount(el) })` | a layer that pans and zooms with frames (world coordinates) or sits above them in canvas pixels. Subscribe to `view` / `ops` yourself. Lenses are overlays |
 | `registerLeftTab({ id, label, order, mount(el) })` | core: `layers` 100, `comments` 200, `agents` 300. Same id replaces. A `#<id>-count` badge sits in the tab |
-| `registerKey({ key, mod?, shift?, when?(e), run(e), label?, hint? })` | runs before built-ins; with a label it shows in the shortcut list |
+| `registerKey({ key, mod?, shift?, when?(e), run(e), label?, hint? })` | runs before built-ins; with a label it shows in the ⌘P palette |
 | `registerFrameMessage(type, (msg, frame, rec) => true?)` | messages from the injected script; return true to stop core handling |
 | `registerFrameBadge({ id, order, render(frame) })` | a tag in the frame label; refresh with `renderFrameLabel(frame)` |
 | `registerFrameDecorator({ id, update(frame, rec) })` | after a frame renders, with `{ root, body, still, iframe, label }` |

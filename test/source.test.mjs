@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { SourceIndex } from '../src/source.mjs';
 import { stack, launchBrowser } from './harness.mjs';
 
+const until = async (fn, ms = 8000) => { const t = Date.now(); for (;;) { const v = await fn().catch(() => null); if (v) return v; if (Date.now() - t > ms) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 100)); } };
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 function repo(files) {
@@ -124,7 +126,7 @@ let frame;
 before(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'loupe-src-e2e-'));
   for (const x of ['server.mjs', 'tokens.css']) fs.copyFileSync(path.join(HERE, '..', 'demo', x), path.join(root, x));
-  s = await stack({ root, demoEnv: { DEMO_ROOT: root } });
+  s = await stack({ root, demoEnv: { DEMO_ROOT: root }, env: { LOUPE_CLAUDE: path.join(HERE, 'fixtures', 'fake-claude.mjs') } });
   ({ frames: [frame] } = await s.loupe.api('POST', '/api/frames', { frames: [{ name: 'Projects', path: '/projects', group: 'Projects' }] }));
   browser = await launchBrowser();
   page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
@@ -140,21 +142,21 @@ test('agents find an element\'s source by selector', async () => {
   assert.match(r.candidates[0].snippet, /<h1>Projects<\/h1>/);
 });
 
-test('Edit tool: click an element, see its source line, change its text in the file', async () => {
+const clickIn = (sel) => page.frameLocator(`iframe[name="${frame.id}"]`).locator(sel).first().evaluate((el) => {
+  const r = el.getBoundingClientRect();
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: r.left + 5, clientY: r.top + 5 }));
+});
+
+test('click an element in the selected frame: its source line, and its text changed in the file', async () => {
   await page.click('.row:has-text("Projects")');
   await page.waitForTimeout(500);
-  await page.keyboard.press('e');
-  await page.waitForSelector('.tool[aria-label^="Edit"][aria-pressed="true"]');
-  await page.frameLocator(`iframe[name="${frame.id}"]`).locator('h1').evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: r.left + 5, clientY: r.top + 5 }));
-  });
-  await page.waitForSelector('#inspector .drift code:has-text("server.mjs:")');
-  const where = await page.locator('#inspector .drift code').textContent();
+  await clickIn('h1');
+  await page.waitForSelector('.elpanel .drift code:has-text("server.mjs:")');
+  const where = await page.locator('.elpanel .drift code').textContent();
   const line = Number(where.split(':')[1]);
   assert.match(fs.readFileSync(path.join(root, 'server.mjs'), 'utf8').split('\n')[line - 1], /<h1>Projects<\/h1>/);
 
-  const text = page.locator('#inspector label.field:has-text("Text") input');
+  const text = page.locator('.elpanel label.field:has-text("Text") input');
   await text.fill('All projects');
   await text.press('Enter');
   await page.waitForFunction(() => document.querySelector('#toasts')?.textContent.includes('Saved to server.mjs'));
@@ -162,18 +164,40 @@ test('Edit tool: click an element, see its source line, change its text in the f
   assert.match(src, /<h1>All projects<\/h1>/);
   assert.match(src, /data-link>Projects<\/a>/, 'the nav link with the same word is untouched');
 
-  await page.click('#inspector button:has-text("Undo last edit")');
+  await page.click('.elpanel button:has-text("Undo last edit")');
   await page.waitForFunction(() => document.querySelector('#toasts')?.textContent.includes('Reverted'));
   assert.equal(fs.readFileSync(path.join(root, 'server.mjs'), 'utf8'), fs.readFileSync(path.join(HERE, '..', 'demo', 'server.mjs'), 'utf8'));
   assert.equal(await text.inputValue(), 'Projects', 'the field shows the reverted text');
 
   await page.keyboard.press('Escape');
-  await page.waitForSelector('.tool[aria-label="Move"][aria-pressed="true"]');
-  assert.equal(await page.locator('#inspector .drift code').count(), 0, 'leaving the tool clears the element');
+  await page.waitForSelector('.elpanel', { state: 'detached' });
+  assert.equal(await page.evaluate(() => loupe.state.sel), frame.id, 'Esc closes the panel and keeps the frame selected');
+});
+
+test('a bare container offers what\'s inside it', async () => {
+  await clickIn('main');
+  await page.waitForSelector('.elpanel .edgerow button:has-text("<h1>")');
+  await page.click('.elpanel .edgerow button:has-text("<h1>")');
+  await page.waitForSelector('.elpanel .elhead b:has-text("<h1>")');
+  await page.waitForSelector('.elpanel .drift code:has-text("server.mjs:")');
+  await page.keyboard.press('Escape');
+});
+
+test('asking an agent about an element leaves a note on it and starts an agent on that note', async () => {
+  await clickIn('h1');
+  await page.locator('.elpanel .ask textarea').fill('Make this heading say what you can do here');
+  await page.click('.elpanel button:has-text("Ask agent")');
+  const bd = await until(async () => { const b = (await s.loupe.api('GET', '/api/board')).board; return b.jobs.some((j) => j.kind === 'fix') && b; });
+  const c = bd.comments.find((x) => x.text === 'Make this heading say what you can do here');
+  assert.equal(c.element.tag, 'h1');
+  assert.deepEqual(Object.keys(c.element).sort(), ['classes', 'rect', 'role', 'tag', 'text'], 'the note keeps only what it is about');
+  assert.match(c.selector, /h1/);
+  assert.equal(bd.jobs.find((j) => j.kind === 'fix').commentId, c.id);
+  await page.waitForSelector('.elpanel', { state: 'detached' });
 });
 
 test('Alt-hover measures from the selected element to the hovered one, in CSS pixels', async () => {
-  await page.keyboard.press('e');
+  await page.click('.row:has-text("Projects")');
   const app = page.frameLocator(`iframe[name="${frame.id}"]`);
   await app.locator('h1').evaluate((el) => {
     const r = el.getBoundingClientRect();

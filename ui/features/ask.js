@@ -25,7 +25,9 @@ export function askBox(target, { onDone } = {}) {
   ta.addEventListener('input', () => { d.text = ta.value; });
 
   const comment = async (text) => api('POST', '/api/comments', {
-    frameId: target.frame.id, path: target.path, selector: target.selector, element: target.element,
+    // The board keeps what a note is about, not everything the panel read about the element.
+    frameId: target.frame.id, path: target.path, selector: target.selector,
+    element: { tag: target.element.tag, text: (target.element.text ?? '').slice(0, 140), role: target.element.role ?? null, classes: (target.element.classes ?? '').slice(0, 160), rect: target.element.rect },
     dx: Math.round(target.point?.x ?? target.element.rect?.x ?? 24), dy: Math.round(target.point?.y ?? target.element.rect?.y ?? 24), text,
   });
 

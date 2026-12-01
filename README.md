@@ -4,15 +4,15 @@ A design canvas like pen.dev, except every frame is your running product. There 
 
 - **Frames** are live iframes of your dev server, served through a proxy that injects a small script. Far away, or past the budget of six live frames, they're stills at the size they're shown, refreshed when code changes.
 - **Flows**: select a frame and press `R`, then click through the app. Each new screen becomes the next frame, joined by an arrow labelled with what you clicked. `⌘S` captures a state with no URL (an open menu, a half-filled form) as a frame that replays its steps. `P` plays the flow for real.
-- **Edit in place**: press `E` and click any element. The inspector shows the file and line that render it (the nearest component in your repo, through CSS modules and `cn()`), where its text is set, and the CSS rule behind its classes. Change the text or classes there and the source file is edited; the frame hot-reloads. *Undo last edit* reverts it. Hold Alt and hover to measure the distance to another element (or to the container's edges), in the app's own pixels. Agents get the same with `loupe_source` and `loupe_edit_source`.
+- **Point at an element**: select a frame, then click anything inside it. A panel opens next to the element with the file and line that render it (the nearest component in your repo, through CSS modules and `cn()`), where its text is set, the CSS rule behind its classes and the tokens its styles use. Change the text, classes or a token there and the source is edited; the frame hot-reloads. *Undo last edit* reverts it. Click a container with nothing of its own and it lists the elements inside it you can jump to. Hold Alt and hover to measure the distance to another element (or to the container's edges), in the app's own pixels. Double-click uses the app instead; Esc closes the panel. Agents get the same with `loupe_source` and `loupe_edit_source`.
+- **Comment or ask, at the element**: the same panel has one box. *Comment* pins a note to that element's selector. *Ask agent* pins the note and starts an agent on it; its progress shows in the note's thread and on its pin, and it replies there when done. With 2–4 takes, the request runs as variations instead (below). On a frame, the inspector's *Ask an agent* box does the same for the whole screen.
 - **Tokens**: the Tokens tab lists the app's CSS custom properties as the selected frame renders them (colors, sizes, numbers), each tied to the line in your CSS that declares it. Typing previews the value in every live frame; Enter writes the declaration. Aliases (`--color-sage: var(--sage)`) edit the token they point to. Values that come from a library aren't claimed.
-- **Light and dark**: a frame can follow the app or be forced light or dark (inspector → Theme), with a one-click copy in the other scheme below it. It works inside the real app: media queries, `matchMedia`, `color-scheme`, and a `.dark` class when your CSS uses one. Stills and agent screenshots match.
+- **Light and dark**: a frame can follow the app or be forced light or dark (inspector → Render), with a one-click copy in the other scheme below it. It works inside the real app: media queries, `matchMedia`, `color-scheme`, and a `.dark` class when your CSS uses one. Stills and agent screenshots match.
 - **Drawing**: sticky notes (`N`) and arrows (`A`) annotate the canvas around your frames and sit in the toolbar. Rectangles (`B`), ellipses (`O`), lines (`L`), text (`T`) and the pen (`D`) work from their keys or ⌘P (*Draw a rectangle*, …). Drag to draw (Shift for square or 45°), click for a default size, double-click text to edit. Shapes move, resize, delete and undo like frames and export as SVG. They're never a stand-in for the product: frames stay the real app.
-- **Comments**: press `C` and click any element. The note is pinned to that element's CSS selector, and agents read it over MCP.
-- **Variations**: in a frame's inspector, say what to explore, pick Layout, Style or Creative and how many (2–4). Each variation gets its own git worktree (branched from your last commit, with your untracked `.env` files), its own dev server and its own agent, and lands as a live frame below the original. *Use* applies that variation's changes to your checkout, uncommitted, and removes every worktree, branch, dev server and frame of the set; *Discard all* removes them without applying anything. Loupe starts the app with your package manager's `dev` script and `--port`; pass `--dev "<command with {port}>"` if yours differs.
+- **Variations**: ask with 2–4 takes, from a frame or an element. Each variation gets its own git worktree (branched from your last commit, with your untracked `.env` files), its own dev server and its own agent, and lands as a live frame below the original. *Use* applies that variation's changes to your checkout, uncommitted, and removes every worktree, branch, dev server and frame of the set; *Discard all* removes them without applying anything. Loupe starts the app with your package manager's `dev` script and `--port`; pass `--dev "<command with {port}>"` if yours differs.
 - **Other targets**: register another dev server as a target, and a frame can point at it.
-- **References**: in a frame's inspector, *Mobbin flows*, *Mobbin screens* and *21st.dev components* each start an agent. Mobbin flows land as one row per app under your flow, in step order. 21st.dev candidates get a *Use this in the frame* button that rebuilds the component in your code.
-- **Agents from the canvas**: *Fix with agent* on any note, or *Ask an agent* on a frame. A headless Claude Code agent runs in your repo with Loupe, Mobbin and 21st.dev connected. Progress streams into the Agents tab, and frames hot-reload as it edits.
+- **References**: in a frame's inspector under *More*, *Mobbin flows*, *Mobbin screens* and *21st.dev components* each start an agent. Mobbin flows land as one row per app under your flow, in step order. 21st.dev candidates get a *Use this in the frame* button that rebuilds the component in your code.
+- **Agents from the canvas**: *Ask agent* on an element or a frame, or *Fix with agent* on any note. A headless Claude Code agent runs in your repo with Loupe, Mobbin and 21st.dev connected. Frames hot-reload as it edits; the Agents tab keeps every run.
 - **Undo everything you do** (`⌘Z`, `⇧⌘Z`): moves, resizes, renames, deletes. Agent edits stay out of your history.
 - **The board** is plain JSON at `<repo>/.loupe/board.json`. You can diff it, commit it, and agents can edit it.
 
@@ -44,7 +44,7 @@ Tools: `loupe_board`, `loupe_add_frames`, `loupe_update`, `loupe_remove`, `loupe
 
 | Key | Does |
 | --- | --- |
-| `V` | Move. Drag on empty canvas to select an area |
+| `V` | Move. Drag on empty canvas to select an area; click inside the selected frame to point at an element |
 | `H` / Space / middle button | Pan (the wheel pans too; ⌘-wheel or pinch zooms) |
 | Shift-click | Add to or remove from the selection |
 | `⌘A` | Select all |
@@ -53,8 +53,6 @@ Tools: `loupe_board`, `loupe_add_frames`, `loupe_update`, `loupe_remove`, `loupe
 | `⌘Z` / `⇧⌘Z` | Undo / redo |
 | `I` | Use every frame live |
 | Double-click | Use one frame live |
-| `C` | Comment |
-| `E` | Edit an element in its source |
 | `B` `O` `L` `A` `T` `N` `D` | Rectangle, ellipse, line, arrow, text, sticky note, pen |
 | `⌘P` | Command palette: actions, frames, notes |
 | `⌘F` | Find frames and notes |

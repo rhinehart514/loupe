@@ -100,17 +100,16 @@ test('play flow runs every step', async () => {
 });
 
 test('a comment pins to the element you clicked', async () => {
+  // Selecting a frame is enough: a click inside it points at an element.
   await page.click('.row:has-text("Profile")');
   await page.waitForTimeout(700);
-  await page.keyboard.press('c');
-  await page.waitForTimeout(300);
   await page.frameLocator(`iframe[name="${prof.id}"]`).locator('h1').evaluate((el) => {
     const r = el.getBoundingClientRect();
     el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 10 }));
   });
-  await page.waitForSelector('.pop textarea');
-  await page.keyboard.type('Empty profile needs a first action, not "Nothing here yet."');
-  await page.keyboard.press('Enter');
+  await page.waitForSelector('.elpanel .ask textarea');
+  await page.locator('.elpanel .ask textarea').fill('Empty profile needs a first action, not "Nothing here yet."');
+  await page.click('.elpanel button:has-text("Comment")');
   const bd = await until(async () => { const b = await board(); return b.comments.length && b; });
   const c = bd.comments[0];
   assert.equal(c.element.tag, 'h1');

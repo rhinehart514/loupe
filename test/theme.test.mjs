@@ -57,7 +57,7 @@ test('the inspector switches the scheme and adds a dark copy below', async () =>
   await page.click('.row:has-text("Home")');
   await page.click('#inspector .seg3 button:has-text("Dark")');
   await until(async () => (await s.loupe.api('GET', '/api/board')).board.frames[0].scheme === 'dark');
-  await page.click('#inspector button:has-text("Light copy below")');
+  await page.click('#inspector button:has-text("Light copy")');
   const copy = await until(async () => (await s.loupe.api('GET', '/api/board')).board.frames.find((x) => x.scheme === 'light'));
   assert.equal(copy.path, '/');
   assert.ok(copy.y > f.y, 'below');

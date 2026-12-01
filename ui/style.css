@@ -478,7 +478,7 @@ code.install { font: 10.5px/15px var(--mono); color: var(--muted); background: v
 .elpanel .ask { border-top: 1px solid var(--border); padding-top: 10px; }
 .eltokens { display: grid; gap: 2px; }
 .ask .row2 .btns { flex-wrap: nowrap; }
-.seg.takes { width: 112px; flex: none; }
+.seg.takes { width: 104px; flex: none; }
 .seg.takes button { height: 26px; font-variant-numeric: tabular-nums; }
 /* Light / dark is the second row of Render. */
 .section.joined { border-top: 0; padding-top: 0; margin-top: -6px; }
@@ -492,3 +492,5 @@ details.more[open] > summary { margin-bottom: 2px; }
 .pop .working span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pop .working .jdot, .pin.working::after { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
 .pin.working::after { content: ''; position: absolute; right: -2px; top: -2px; width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 2px var(--panel); }
+.ask .btn { white-space: nowrap; }
+.section:has(+ .section.joined) { border-bottom: 0; }
