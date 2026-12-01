@@ -25,7 +25,8 @@ export function renderPins() {
       pins.set(c.id, pin);
     }
     const pos = state.dragging?.has(f.id) ? state.dragging.pos(f) : f;
-    const cls = `pin${c.author === 'agent' ? ' agent' : ''}${c.status === 'resolved' ? ' resolved' : ''}`;
+    const working = (state.board.jobs ?? []).some((j) => j.commentId === c.id && j.status === 'running');
+    const cls = `pin${c.author === 'agent' ? ' agent' : ''}${c.status === 'resolved' ? ' resolved' : ''}${working ? ' working' : ''}`;
     if (pin.className !== cls) pin.className = cls;
     pin.title = c.text;
     const label = n > 0 ? String(n) : '✓';
@@ -52,7 +53,7 @@ function renderPanel() {
       return h('button', { class: `citem ${c.status}`, onclick: () => { zoomToItems([f]); setTimeout(() => openThread(c.id), 260); } },
         h('div', { class: 'meta' }, h('b', {}, c.author === 'agent' ? 'Agent' : 'You'), h('span', {}, f?.name ?? 'Deleted frame'), h('span', {}, ago(c.createdAt)), c.replies.length ? h('span', {}, `${c.replies.length} repl${c.replies.length === 1 ? 'y' : 'ies'}`) : null),
         h('p', {}, c.text));
-    }) : h('p', { class: 'hint', style: 'padding:8px' }, 'Press C, then click anything inside a frame to leave a note on that exact element. Agents read them over MCP.')),
+    }) : h('p', { class: 'hint', style: 'padding:8px' }, 'Select a frame, click anything inside it and comment on that exact element. Agents read them over MCP.')),
   );
 }
 
@@ -63,7 +64,7 @@ export function placePop() {
   if (!state.pop) return;
   const s = toScreen(state.pop.wx, state.pop.wy);
   const el = state.pop.el;
-  const w = 288;
+  const w = el.offsetWidth || 288;
   const left = Math.min(Math.max(8, s.x + 16), canvas.clientWidth - w - 8);
   const top = Math.min(Math.max(8, s.y - 12), canvas.clientHeight - el.offsetHeight - 72);
   el.style.left = `${left}px`;
@@ -71,34 +72,10 @@ export function placePop() {
 }
 
 export function closePop() {
-  state.pop?.el.remove();
+  const pop = state.pop;
+  pop?.el.remove();
   state.pop = null;
-}
-
-export function openComposer(f, m) {
-  closePop();
-  const ta = h('textarea', { class: 'input', placeholder: 'What should change here?', rows: '3' });
-  const save = async () => {
-    const text = ta.value.trim();
-    if (!text) return;
-    try {
-      await api('POST', '/api/comments', { frameId: f.id, path: m.path, selector: m.selector, element: m.element, dx: Math.round(m.point.x), dy: Math.round(m.point.y), text });
-      closePop();
-    } catch (e) { toast(e.message); }
-  };
-  ta.addEventListener('keydown', (e) => {
-    e.stopPropagation();
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(); }
-    if (e.key === 'Escape') closePop();
-  });
-  const el = h('div', { class: 'pop', role: 'dialog', 'aria-label': 'New comment' },
-    h('div', { class: 'el', title: m.selector }, `${m.element.tag}${m.element.text ? ` · “${m.element.text.slice(0, 48)}”` : ''}`),
-    ta,
-    h('div', { class: 'row2' }, h('span', { class: 'hint' }, 'Enter to post'), h('button', { class: 'btn primary', onclick: save }, 'Comment')));
-  overlay.append(el);
-  state.pop = { el, wx: f.x + m.point.x, wy: f.y + m.point.y };
-  placePop();
-  ta.focus();
+  pop?.onClose?.();
 }
 
 export function openThread(commentId, refresh = false) {
@@ -118,12 +95,15 @@ export function openThread(commentId, refresh = false) {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); reply(); }
     if (e.key === 'Escape') closePop();
   });
+  const job = (state.board.jobs ?? []).find((j) => j.commentId === c.id && j.status === 'running');
   const msg = (who, text, at) => h('div', { class: 'msg' }, h('div', { class: 'who' }, h('b', {}, who === 'agent' ? 'Agent' : 'You'), ` · ${ago(at)}`), h('p', {}, text));
   const el = h('div', { class: 'pop', role: 'dialog', 'aria-label': 'Comment' },
     c.element ? h('div', { class: 'el', title: c.selector ?? '' }, `${c.element.tag}${c.element.text ? ` · “${c.element.text.slice(0, 48)}”` : ''}`) : null,
     h('div', { class: 'thread' }, msg(c.author, c.text, c.createdAt), c.replies.map((r) => msg(r.author, r.text, r.at))),
+    job ? h('div', { class: 'working' }, h('span', { class: 'jdot' }), h('span', {}, job.activity?.at(-1) ?? 'Agent working…'),
+      h('button', { class: 'link', onclick: () => api('POST', `/api/jobs/${job.id}/cancel`, {}, { human: false }).catch((e) => toast(e.message)) }, 'Cancel')) : null,
     ta,
-    c.status === 'open' ? h('div', { class: 'btns' },
+    c.status === 'open' && !job ? h('div', { class: 'btns' },
       h('button', { class: 'btn', onclick: () => { runJob({ kind: 'fix', frameId: c.frameId, commentId: c.id }); closePop(); } }, icon('spark'), 'Fix with agent'),
       h('button', { class: 'btn', onclick: () => { runJob({ kind: '21st', frameId: c.frameId, commentId: c.id }); closePop(); } }, icon('blocks'), '21st.dev options')) : null,
     h('div', { class: 'row2' },
@@ -139,10 +119,12 @@ export function openThread(commentId, refresh = false) {
 on('snapshot', () => { renderPins(); renderPanel(); });
 on('ops', (ch) => {
   const comments = ch.has('comments');
+  // A job's status shows on its note's pin; its streamed activity doesn't need a pin pass.
+  const jobState = ch.structural('jobs', ['status']);
   const frames = ch.structural('frames', ['x', 'y', 'name']);
-  if (comments || frames) renderPins();
+  if (comments || jobState || frames) renderPins();
   if (comments || ch.structural('frames', ['name'])) renderPanel();
-  if (state.pop?.commentId && ch.touches(state.pop.commentId)) {
+  if (state.pop?.commentId && (ch.touches(state.pop.commentId) || ch.has('jobs'))) {
     if (!commentById(state.pop.commentId)) closePop();
     else openThread(state.pop.commentId, true);
   }

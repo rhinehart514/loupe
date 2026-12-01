@@ -252,7 +252,6 @@ code.install { font: 10.5px/15px var(--mono); color: var(--muted); background: v
 }
 #canvas[data-tool="hand"], body.space #canvas { cursor: grab; }
 #canvas.panning { cursor: grabbing !important; }
-#canvas[data-tool="comment"] { cursor: crosshair; }
 #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 #edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 #edges path { fill: none; stroke: var(--edge); vector-effect: non-scaling-stroke; stroke-width: 1.5; }
@@ -467,3 +466,29 @@ code.install { font: 10.5px/15px var(--mono); color: var(--muted); background: v
 .notecolors { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
 .notecolors button { aspect-ratio: 1; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--border); }
 .notecolors button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
+
+/* ---------- the element panel, next to the element you clicked ---------- */
+.pop.elpanel { width: 320px; max-height: min(560px, calc(100% - 24px)); overflow: auto; gap: 10px; }
+.elpanel > * { min-width: 0; }
+.elhead { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.elhead b { font: 600 12px var(--mono); flex: none; }
+.elhead .el { flex: 1; min-width: 0; }
+.elhead .link { flex: none; color: var(--muted); }
+.elpanel .drift a { flex: none; }
+.elpanel .ask { border-top: 1px solid var(--border); padding-top: 10px; }
+.eltokens { display: grid; gap: 2px; }
+.ask .row2 .btns { flex-wrap: nowrap; }
+.seg.takes { width: 112px; flex: none; }
+.seg.takes button { height: 26px; font-variant-numeric: tabular-nums; }
+/* Light / dark is the second row of Render. */
+.section.joined { border-top: 0; padding-top: 0; margin-top: -6px; }
+.scheme-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+details.more > summary { cursor: pointer; font-size: 12px; font-weight: 600; list-style: none; display: flex; justify-content: space-between; }
+details.more > summary::after { content: '›'; color: var(--faint); transition: transform 120ms ease; }
+details.more[open] > summary::after { transform: rotate(90deg); }
+details.more[open] { display: grid; gap: 8px; }
+details.more[open] > summary { margin-bottom: 2px; }
+.pop .working { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); }
+.pop .working span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pop .working .jdot, .pin.working::after { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+.pin.working::after { content: ''; position: absolute; right: -2px; top: -2px; width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 2px var(--panel); }

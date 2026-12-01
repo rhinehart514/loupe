@@ -86,22 +86,9 @@ registerInspectorSection({
     h('div', { class: 'stat' }, h('b', {}, String(b.comments.filter((c) => c.status === 'open').length)), h('span', {}, 'Notes')))),
 });
 
-const SHORTCUTS = [
-  ['Move', 'V'], ['Hand', 'H or Space'], ['Use frames live', 'I'], ['Comment', 'C'], ['Edit an element in its source', 'E'], ['Record a flow', 'R'], ['New frame', 'F'],
-  ['Capture state while recording', '⌘S'], ['Play flow', 'P'], ['Variant of selection', '⌘D'], ['Undo / redo', '⌘Z / ⇧⌘Z'],
-  ['Add to selection', 'Shift-click'], ['Select an area', 'Drag on canvas'], ['Select all', '⌘A'],
-  ['Zoom to fit', '⇧1'], ['Zoom to selection', '⇧2'], ['Live in one frame', 'Double-click'],
-];
-registerInspectorSection({
-  id: 'board.shortcuts', kinds: ['board'], order: 200,
-  render: () => section('Shortcuts', h('div', { class: 'keys' },
-    [...SHORTCUTS, ...registry.keys.filter((k) => k.label).map((k) => [k.label, k.hint ?? k.key.toUpperCase()])]
-      .map(([k, v]) => h('div', {}, h('span', {}, k), h('kbd', {}, v))))),
-});
-
 registerInspectorSection({
   id: 'board.agents', kinds: ['board'], order: 300,
-  render: () => section('Agents', h('p', { class: 'hint' }, 'Agents use the loupe MCP to lay out flows, add Mobbin and 21st.dev references next to them, read your notes and screenshot frames. The board is .loupe/board.json in your repo.')),
+  render: () => section('Agents', h('p', { class: 'hint' }, 'Select a frame, then click anything inside it to edit it in its source, comment on it or ask an agent. ⌘P finds every action and its key. Agents do the same over the loupe MCP; the board is .loupe/board.json in your repo.')),
 });
 
 registerInspectorSection({
@@ -136,37 +123,16 @@ registerInspectorSection({
 });
 
 registerInspectorSection({
-  id: 'frame.source', kinds: ['frame'], order: 200,
-  render: (f) => {
-    const loc = state.locations.get(f.id);
-    const drift = loc && loc !== f.path && state.rec?.frameId !== f.id;
-    return section('Source',
-      field('Target', h('select', { class: 'input', onchange: (e) => patch(f.id, { target: e.target.value }) },
-        Object.keys(state.targets).map((t) => h('option', { value: t, selected: t === f.target }, t)))),
-      field('Path', input(f.path, (v) => patch(f.id, { path: v.startsWith('/') ? v : `/${v}` }), { mono: true })),
-      drift ? h('div', { class: 'drift' }, h('code', {}, loc),
-        h('button', { class: 'link', onclick: () => patch(f.id, { path: loc, name: f.name === nameFromPath(f.path) ? nameFromPath(loc) : f.name }) }, 'Keep'),
-        h('button', { class: 'link', onclick: () => reloadFrame(f.id) }, 'Reset')) : null,
-      h('div', { class: 'btns' },
-        h('button', { class: 'btn', onclick: () => reloadFrame(f.id) }, icon('reload'), 'Reload'),
-        h('button', { class: 'btn', onclick: () => window.open(state.targets[f.target]?.url.replace(/\/$/, '') + f.path, '_blank') }, icon('open'), 'Open'),
-        h('button', { class: 'btn', onclick: () => window.open(`/api/shot/${f.id}`, '_blank') }, icon('camera'), 'Shot')));
-  },
-});
-
-registerInspectorSection({
   id: 'frame.size', kinds: ['frame'], order: 300,
   render: (f) => {
     const preset = Object.entries(VIEWPORTS).find(([, [w, hh]]) => w === f.width && hh === f.height)?.[0];
-    return section('Size',
+    // Viewport here; light / dark (features/theme.js) joins it right below.
+    return section('Render',
       h('div', { class: 'seg', role: 'group', 'aria-label': 'Viewport' }, Object.entries(VIEWPORTS).map(([name, [w, hh]]) =>
         h('button', { 'aria-pressed': String(preset === name), onclick: () => patch(f.id, { width: w, height: hh }) }, name))),
       h('div', { class: 'pair' },
         input(f.width, (v) => patch(f.id, { width: Math.max(240, Number(v) || f.width) }), { type: 'number', prefix: 'W' }),
-        input(f.height, (v) => patch(f.id, { height: Math.max(240, Number(v) || f.height) }), { type: 'number', prefix: 'H' })),
-      h('div', { class: 'pair' },
-        input(Math.round(f.x), (v) => patch(f.id, { x: snap(Number(v) || 0) }), { type: 'number', prefix: 'X' }),
-        input(Math.round(f.y), (v) => patch(f.id, { y: snap(Number(v) || 0) }), { type: 'number', prefix: 'Y' })));
+        input(f.height, (v) => patch(f.id, { height: Math.max(240, Number(v) || f.height) }), { type: 'number', prefix: 'H' })));
   },
 });
 
@@ -196,40 +162,42 @@ registerInspectorSection({
   },
 });
 
+// What you reach for less: where the frame points, references, its note, position, delete.
+let moreOpen = false;
 registerInspectorSection({
-  id: 'frame.references', kinds: ['frame'], order: 500,
-  render: (f) => section(['References', h('span', { class: 'aside' }, 'agent')],
-    h('div', { class: 'refbtns' },
-      h('button', { class: 'btn', onclick: () => runJob({ kind: 'mobbin-flows', frameId: f.id }) }, icon('mobbin'), 'Mobbin flows'),
-      h('button', { class: 'btn', onclick: () => runJob({ kind: 'mobbin-screens', frameId: f.id }) }, icon('mobbin'), 'Mobbin screens'),
-      h('button', { class: 'btn', onclick: () => runJob({ kind: '21st', frameId: f.id }) }, icon('blocks'), '21st.dev components')),
-    h('p', { class: 'hint' }, 'Flows land as one row per app under this flow, in step order.')),
-});
-
-registerInspectorSection({
-  id: 'frame.ask', kinds: ['frame'], order: 600,
+  id: 'frame.more', kinds: ['frame'], order: 900,
   render: (f) => {
-    const ta = h('textarea', { class: 'input', placeholder: 'e.g. Make the empty state lead with one clear first action', rows: '3' });
-    const go = async () => { if (ta.value.trim() && (await runJob({ kind: 'ask', frameId: f.id, text: ta.value }))) ta.value = ''; };
-    ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) go(); });
-    return section('Ask an agent', h('div', { class: 'ask' }, ta, h('div', { class: 'row2' }, h('span', { class: 'hint' }, '⌘↩ to run. It can change code.'), h('button', { class: 'btn primary', onclick: go }, icon('spark'), 'Run'))));
+    const loc = state.locations.get(f.id);
+    const drift = loc && loc !== f.path && state.rec?.frameId !== f.id;
+    const note = h('textarea', { class: 'input', placeholder: 'What this state is for, when it triggers…' });
+    note.value = f.note ?? '';
+    note.addEventListener('keydown', (e) => e.stopPropagation());
+    note.addEventListener('blur', () => { if (note.value !== (f.note ?? '')) patch(f.id, { note: note.value }); });
+    const more = h('details', { class: 'more', open: moreOpen },
+      h('summary', {}, 'More'),
+      field('Target', h('select', { class: 'input', onchange: (e) => patch(f.id, { target: e.target.value }) },
+        Object.keys(state.targets).map((t) => h('option', { value: t, selected: t === f.target }, t)))),
+      field('Path', input(f.path, (v) => patch(f.id, { path: v.startsWith('/') ? v : `/${v}` }), { mono: true })),
+      drift ? h('div', { class: 'drift' }, h('code', {}, loc),
+        h('button', { class: 'link', onclick: () => patch(f.id, { path: loc, name: f.name === nameFromPath(f.path) ? nameFromPath(loc) : f.name }) }, 'Keep'),
+        h('button', { class: 'link', onclick: () => reloadFrame(f.id) }, 'Reset')) : null,
+      h('div', { class: 'btns' },
+        h('button', { class: 'btn', onclick: () => reloadFrame(f.id) }, icon('reload'), 'Reload'),
+        h('button', { class: 'btn', onclick: () => window.open(state.targets[f.target]?.url.replace(/\/$/, '') + f.path, '_blank') }, icon('open'), 'Open'),
+        h('button', { class: 'btn', onclick: () => window.open(`/api/shot/${f.id}`, '_blank') }, icon('camera'), 'Shot')),
+      h('div', { class: 'pair' },
+        input(Math.round(f.x), (v) => patch(f.id, { x: snap(Number(v) || 0) }), { type: 'number', prefix: 'X' }),
+        input(Math.round(f.y), (v) => patch(f.id, { y: snap(Number(v) || 0) }), { type: 'number', prefix: 'Y' })),
+      h('span', { class: 'hint' }, 'References (an agent finds them, next to this flow)'),
+      h('div', { class: 'refbtns' },
+        h('button', { class: 'btn', onclick: () => runJob({ kind: 'mobbin-flows', frameId: f.id }) }, icon('mobbin'), 'Mobbin flows'),
+        h('button', { class: 'btn', onclick: () => runJob({ kind: 'mobbin-screens', frameId: f.id }) }, icon('mobbin'), 'Mobbin screens'),
+        h('button', { class: 'btn', onclick: () => runJob({ kind: '21st', frameId: f.id }) }, icon('blocks'), '21st.dev components')),
+      field('Note', note),
+      h('button', { class: 'btn danger full', onclick: () => removeItem(f.id) }, 'Delete frame'));
+    more.addEventListener('toggle', () => { moreOpen = more.open; });
+    return section(null, more);
   },
-});
-
-registerInspectorSection({
-  id: 'frame.note', kinds: ['frame'], order: 700,
-  render: (f) => {
-    const ta = h('textarea', { class: 'input', placeholder: 'What this state is for, when it triggers…' });
-    ta.value = f.note ?? '';
-    ta.addEventListener('keydown', (e) => e.stopPropagation());
-    ta.addEventListener('blur', () => { if (ta.value !== (f.note ?? '')) patch(f.id, { note: ta.value }); });
-    return section('Note', ta);
-  },
-});
-
-registerInspectorSection({
-  id: 'frame.delete', kinds: ['frame'], order: 1000,
-  render: (f) => section(null, h('button', { class: 'btn danger full', onclick: () => removeItem(f.id) }, 'Delete frame')),
 });
 
 const anchorOf = (r) => (r.lane ?? '').split(':')[1] ?? null;

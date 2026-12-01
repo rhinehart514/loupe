@@ -29,8 +29,14 @@ async function pair(f) {
 
 registerInspectorSection({
   id: 'frame.theme', kinds: ['frame'], order: 310,
-  render: (f) => section('Theme',
-    h('div', { class: 'seg seg3', role: 'group', 'aria-label': 'Color scheme' }, [['App', null], ['Light', 'light'], ['Dark', 'dark']].map(([label, s]) =>
-      h('button', { 'aria-pressed': String((f.scheme ?? null) === s), onclick: () => patch(f.id, { scheme: s }) }, label))),
-    h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => pair(f) }, icon('plus'), f.scheme === 'dark' ? 'Light copy below' : 'Dark copy below'))),
+  // No heading: it's the second row of Render (viewport, then scheme).
+  render: (f) => {
+    const node = section(null,
+      h('div', { class: 'scheme-row' },
+        h('div', { class: 'seg seg3', role: 'group', 'aria-label': 'Color scheme' }, [['App', null], ['Light', 'light'], ['Dark', 'dark']].map(([label, s]) =>
+          h('button', { 'aria-pressed': String((f.scheme ?? null) === s), onclick: () => patch(f.id, { scheme: s }) }, label))),
+        h('button', { class: 'btn', onclick: () => pair(f), title: 'Add a copy of this frame below in the other scheme' }, icon('plus'), f.scheme === 'dark' ? 'Light copy' : 'Dark copy')));
+    node.classList.add('joined');
+    return node;
+  },
 });

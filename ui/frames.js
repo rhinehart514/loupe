@@ -39,10 +39,13 @@ export function updateStill(f, rec = els.get(f.id)) {
 }
 
 // ---------- live iframes ----------
+// The one selected frame, with the Move tool, is where you point at elements: hover outlines
+// them, a click opens the element panel next to it. Double-click uses the app instead.
+export const pointing = (id) => state.tool === 'move' && state.sel === id && state.selection.size === 1 && state.live !== id && state.rec?.frameId !== id;
+
 export function frameMode(id) {
   if (state.rec?.frameId === id) return 'record';
-  if (state.tool === 'comment') return 'pick';
-  if (state.tool === 'edit') return 'inspect';
+  if (pointing(id)) return 'inspect';
   return 'idle';
 }
 
@@ -57,7 +60,7 @@ export const postMode = (id) => postTo(id, { type: 'mode', mode: frameMode(id) }
 export const postModes = () => { for (const [id, rec] of els) if (rec.iframe) postMode(id); };
 
 export function frameClasses(f, rec) {
-  const interactive = state.tool === 'interact' || state.tool === 'comment' || state.tool === 'edit' || state.live === f.id || state.rec?.frameId === f.id;
+  const interactive = state.tool === 'interact' || pointing(f.id) || state.live === f.id || state.rec?.frameId === f.id;
   const live = rec?.iframe && rec.ready && interactive;
   return ['frame', live && 'live', rec?.ready && 'ready', rec?.iframe && !rec.ready && 'loading', state.selection.has(f.id) && 'sel', state.hover === f.id && 'hover', state.rec?.frameId === f.id && 'recording'].filter(Boolean).join(' ');
 }
@@ -269,9 +272,9 @@ on('ops', (ch) => {
   }
 });
 on('snap', (id) => { const f = frameById(id); if (f) updateStill(f); });
-on('select', ({ prev, next }) => { for (const id of new Set([...prev, ...next])) refreshClasses(id); });
+on('select', ({ prev, next }) => { for (const id of new Set([...prev, ...next])) { refreshClasses(id); postMode(id); } });
 on('locations', (id) => { const f = frameById(id); if (f) renderFrameLabel(f); });
-const relabel = (ids) => { for (const id of ids) { const f = id && frameById(id); if (f) { refreshClasses(id); renderFrameLabel(f); } } };
+const relabel = (ids) => { for (const id of ids) { const f = id && frameById(id); if (f) { refreshClasses(id); renderFrameLabel(f); postMode(id); } } };
 on('live', ({ prev, next }) => relabel([prev, next]));
 on('rec', ({ prev, next }) => relabel([prev, next]));
 on('tool', () => { for (const [id, rec] of els) if (rec.kind === 'frame') refreshClasses(id); postModes(); });

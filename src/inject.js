@@ -331,7 +331,13 @@
     e.stopPropagation();
     e.stopImmediatePropagation();
   };
-  for (const t of ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'dblclick']) addEventListener(t, swallow, true);
+  for (const t of ['mousedown', 'mouseup', 'pointerdown', 'pointerup']) addEventListener(t, swallow, true);
+  // Pointing at elements (the selected frame): a double-click means "use the app" instead.
+  addEventListener('dblclick', (e) => {
+    if (!picking()) return;
+    swallow(e);
+    if (mode === 'inspect') send({ type: 'live' });
+  }, true);
 
   addEventListener('click', (e) => {
     if (picking()) {
@@ -341,7 +347,7 @@
       if (mode === 'inspect') {
         picked = el;
         outlinePicked();
-        send({ type: 'inspect', path: here(), ...describe(el), source: sourceInfo(el) });
+        send({ type: 'inspect', path: here(), point: { x: e.clientX, y: e.clientY }, ...describe(el), source: sourceInfo(el) });
         return;
       }
       send({ type: 'pick', path: here(), point: { x: e.clientX, y: e.clientY }, scrollY: scrollY, ...describe(el) });
@@ -390,7 +396,7 @@
       send({ type: 'key', key: e.key, mod: true, shiftKey: e.shiftKey });
       return;
     }
-    const shortcut = /^[vhcrifpe]$/i.test(e.key) || (e.shiftKey && /^(Digit1|Digit2)$/.test(e.code));
+    const shortcut = /^[vhrifp]$/i.test(e.key) || (e.shiftKey && /^(Digit1|Digit2)$/.test(e.code));
     if (e.key === 'Escape' || (!typing && !e.metaKey && !e.ctrlKey && shortcut)) {
       if (e.key !== 'Escape') e.preventDefault();
       send({ type: 'key', key: e.key, shiftKey: e.shiftKey });

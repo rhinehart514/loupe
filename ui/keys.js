@@ -60,8 +60,6 @@ export function handleKey(e) {
     case 'v': return setTool('move');
     case 'h': return setTool('hand');
     case 'i': return setTool(state.tool === 'interact' ? 'move' : 'interact');
-    case 'c': return setTool(state.tool === 'comment' ? 'move' : 'comment');
-    case 'e': return setTool(state.tool === 'edit' ? 'move' : 'edit');
     case 'r': return state.rec ? stopRecording() : startRecording(state.sel);
     case 'f': return addFrame();
     case 'p': return playFlow(state.sel);

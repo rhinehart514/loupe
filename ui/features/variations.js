@@ -1,6 +1,6 @@
-// Variations section of the frame inspector: start a set (each in its own worktree and dev
-// server), follow it, use one (applied to your checkout) or discard them all.
-import { h, icon } from '../dom.js';
+// Variations section of the frame inspector, while a set exists: follow it, use one (applied
+// to your checkout) or discard them all. A set starts from the Ask box with 2–4 takes.
+import { h } from '../dom.js';
 import { state, on, api, frameById } from '../state.js';
 import { registerInspectorSection, registerFrameBadge } from '../registry.js';
 import { section, renderInspector } from '../inspector.js';
@@ -11,7 +11,6 @@ import { toast } from '../toast.js';
 const sets = () => state.board.variations ?? [];
 const setFor = (frameId) => sets().find((v) => v.frameId === frameId || v.items.some((i) => i.frameId === frameId));
 const STATUS = { queued: 'Queued', worktree: 'Making worktree', installing: 'Installing', starting: 'Starting app', working: 'Agent working', failed: 'Failed' };
-let draft = { prompt: '', mode: 'creative', count: 3 };
 let busy = false;
 
 async function act(fn, ok) {
@@ -35,7 +34,7 @@ function itemRow(v, it) {
 }
 
 registerInspectorSection({
-  id: 'frame.variations', kinds: ['frame'], order: 450,
+  id: 'frame.variations', kinds: ['frame'], order: 250,
   render: (f) => {
     const v = setFor(f.id);
     if (v) {
@@ -45,18 +44,7 @@ registerInspectorSection({
         h('div', { class: 'edgelist' }, v.items.map((it) => itemRow(v, it))),
         h('div', { class: 'btns' }, h('button', { class: 'btn danger', disabled: busy, onclick: () => act(() => api('POST', `/api/variations/${v.id}/discard`, {}), () => 'Discarded the variations') }, 'Discard all')));
     }
-    const ta = h('textarea', { class: 'input', rows: 2, placeholder: 'What should they explore? e.g. make the empty state lead to a first action', spellcheck: 'true' }, draft.prompt);
-    ta.addEventListener('input', () => { draft.prompt = ta.value; });
-    ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) start(); });
-    const seg = (key, opts) => h('div', { class: `seg seg${opts.length}`, role: 'group' }, opts.map(([label, val]) =>
-      h('button', { 'aria-pressed': String(draft[key] === val), onclick: () => { draft[key] = val; renderInspector(true); } }, label)));
-    const start = () => act(() => api('POST', '/api/variations', { frameId: f.id, ...draft }), (r) => `Starting ${r.items.length} variations in their own worktrees`).then(() => { draft.prompt = ''; });
-    return section('Variations',
-      ta,
-      seg('mode', [['Layout', 'layout'], ['Style', 'style'], ['Creative', 'creative']]),
-      seg('count', [['2', 2], ['3', 3], ['4', 4]]),
-      h('div', { class: 'btns' }, h('button', { class: 'btn primary', disabled: busy, onclick: start }, icon('spark'), 'Explore variations')),
-      h('p', { class: 'hint' }, 'Each runs in its own git worktree and dev server and lands below. Use one to apply it to your checkout.'));
+    return null; // started from the Ask box (2–4 takes)
   },
 });
 

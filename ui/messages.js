@@ -5,8 +5,8 @@ import { toScreen, zoomAt } from './view.js';
 import { els, frameIdForSource, postMode, postTo, markReady } from './frames.js';
 import { recordStep, recordAction } from './recording.js';
 import { player } from './player.js';
-import { openComposer } from './comments.js';
 import { handleKey } from './keys.js';
+import { setLiveFrame } from './tools.js';
 import { toast } from './toast.js';
 
 window.addEventListener('message', (e) => {
@@ -50,8 +50,8 @@ window.addEventListener('message', (e) => {
     case 'action':
       recordAction(id, m);
       break;
-    case 'pick':
-      openComposer(f, m);
+    case 'live':
+      setLiveFrame(id);
       break;
     case 'key':
       handleKey({ key: m.key, shiftKey: !!m.shiftKey, metaKey: !!m.mod, ctrlKey: false, preventDefault() {}, fromFrame: true });
