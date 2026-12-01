@@ -171,3 +171,22 @@ test('Edit tool: click an element, see its source line, change its text in the f
   await page.waitForSelector('.tool[aria-label="Move"][aria-pressed="true"]');
   assert.equal(await page.locator('#inspector .drift code').count(), 0, 'leaving the tool clears the element');
 });
+
+test('Alt-hover measures from the selected element to the hovered one, in CSS pixels', async () => {
+  await page.keyboard.press('e');
+  const app = page.frameLocator(`iframe[name="${frame.id}"]`);
+  await app.locator('h1').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: r.left + 5, clientY: r.top + 5 }));
+  });
+  const expected = await app.locator('.card').first().evaluate((card) => {
+    const h1 = document.querySelector('h1').getBoundingClientRect();
+    const r = card.getBoundingClientRect();
+    card.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, altKey: true, clientX: r.left + 10, clientY: r.top + 10 }));
+    return String(Math.round(r.top - h1.bottom));
+  });
+  assert.deepEqual(await app.locator('.loupe-measure').allTextContents(), [expected]);
+  await app.locator('body').evaluate(() => dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt' })));
+  assert.equal(await app.locator('.loupe-measure').count(), 0, 'releasing Alt clears it');
+  await page.keyboard.press('Escape');
+});

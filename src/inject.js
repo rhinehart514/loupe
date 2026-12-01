@@ -168,9 +168,74 @@
   addEventListener('scroll', () => picked && outlinePicked(), true);
   addEventListener('resize', () => picked && outlinePicked());
 
+  // ---------- Alt to measure (Edit tool) ----------
+  // Hold Alt and hover: distances from the selected element to the hovered one, or from the
+  // hovered element to its container's edges when nothing is selected. Real CSS pixels.
+  let measureEl;
+  let lastMouse = null;
+  function clearMeasure() { measureEl?.replaceChildren(); }
+  function measureLine(x1, y1, x2, y2, value) {
+    if (value <= 0) return;
+    const horiz = y1 === y2;
+    const line = document.createElement('div');
+    line.style.cssText = `position:fixed;background:#f43f5e;left:${Math.min(x1, x2)}px;top:${Math.min(y1, y2)}px;width:${horiz ? Math.abs(x2 - x1) : 1}px;height:${horiz ? 1 : Math.abs(y2 - y1)}px`;
+    const tag = document.createElement('div');
+    tag.className = 'loupe-measure';
+    tag.textContent = String(Math.round(value));
+    tag.style.cssText = `position:fixed;left:${(x1 + x2) / 2}px;top:${(y1 + y2) / 2}px;transform:translate(-50%,-50%);font:600 10px/14px -apple-system,BlinkMacSystemFont,Inter,sans-serif;color:#fff;background:#f43f5e;padding:0 4px;border-radius:3px;white-space:nowrap`;
+    measureEl.append(line, tag);
+  }
+  function outline(r) {
+    const box = document.createElement('div');
+    box.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;border:1px dashed #f43f5e`;
+    measureEl.append(box);
+  }
+  const inside = (a, b) => a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom;
+  function measure(a, b) {
+    if (!measureEl) {
+      measureEl = document.createElement('div');
+      measureEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647';
+      document.documentElement.append(measureEl);
+    }
+    clearMeasure();
+    outline(b);
+    const [inner, outer] = inside(a, b) ? [a, b] : inside(b, a) ? [b, a] : [null, null];
+    if (inner) {
+      const cx = inner.left + inner.width / 2;
+      const cy = inner.top + inner.height / 2;
+      measureLine(cx, outer.top, cx, inner.top, inner.top - outer.top);
+      measureLine(cx, inner.bottom, cx, outer.bottom, outer.bottom - inner.bottom);
+      measureLine(outer.left, cy, inner.left, cy, inner.left - outer.left);
+      measureLine(inner.right, cy, outer.right, cy, outer.right - inner.right);
+      return;
+    }
+    const ys = Math.max(a.top, b.top);
+    const ye = Math.min(a.bottom, b.bottom);
+    const y = ye > ys ? (ys + ye) / 2 : a.top + a.height / 2;
+    if (b.left >= a.right) measureLine(a.right, y, b.left, y, b.left - a.right);
+    else if (a.left >= b.right) measureLine(b.right, y, a.left, y, a.left - b.right);
+    const xs = Math.max(a.left, b.left);
+    const xe = Math.min(a.right, b.right);
+    const x = xe > xs ? (xs + xe) / 2 : a.left + a.width / 2;
+    if (b.top >= a.bottom) measureLine(x, a.bottom, x, b.top, b.top - a.bottom);
+    else if (a.top >= b.bottom) measureLine(x, b.bottom, x, a.top, a.top - b.bottom);
+  }
+  function measureAt(x, y) {
+    const el = document.elementFromPoint(x, y);
+    if (!el) return clearMeasure();
+    const from = mode === 'inspect' && picked?.isConnected && picked !== el ? picked : el.parentElement;
+    if (!from || from === document.documentElement) return clearMeasure();
+    measure(from.getBoundingClientRect(), el.getBoundingClientRect());
+  }
+  addEventListener('keydown', (e) => { if (e.key === 'Alt' && picking() && lastMouse) measureAt(lastMouse.x, lastMouse.y); }, true);
+  addEventListener('keyup', (e) => { if (e.key === 'Alt') clearMeasure(); }, true);
+  addEventListener('blur', clearMeasure);
+
   addEventListener('mousemove', (e) => {
     if (!picking()) return;
+    lastMouse = { x: e.clientX, y: e.clientY };
     highlight(document.elementFromPoint(e.clientX, e.clientY));
+    if (e.altKey) measureAt(e.clientX, e.clientY); else clearMeasure();
   }, true);
 
   const swallow = (e) => {
@@ -339,7 +404,7 @@
     if (m.type === 'mode') {
       mode = m.mode;
       document.documentElement.style.cursor = picking() ? 'crosshair' : '';
-      if (!picking()) highlight(null);
+      if (!picking()) { highlight(null); clearMeasure(); }
       if (mode !== 'inspect') picked = null;
       if (pickedBox) outlinePicked();
     } else if (m.type === 'inspect-again') {
