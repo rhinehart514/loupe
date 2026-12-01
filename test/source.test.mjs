@@ -123,8 +123,8 @@ let root;
 let frame;
 before(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'loupe-src-e2e-'));
-  fs.copyFileSync(path.join(HERE, '..', 'demo', 'server.mjs'), path.join(root, 'server.mjs'));
-  s = await stack({ root });
+  for (const x of ['server.mjs', 'tokens.css']) fs.copyFileSync(path.join(HERE, '..', 'demo', x), path.join(root, x));
+  s = await stack({ root, demoEnv: { DEMO_ROOT: root } });
   ({ frames: [frame] } = await s.loupe.api('POST', '/api/frames', { frames: [{ name: 'Projects', path: '/projects', group: 'Projects' }] }));
   browser = await launchBrowser();
   page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
@@ -208,4 +208,54 @@ test('a token whose browser value matches none of several declarations is not cl
   const one = new SourceIndex(repo({ 'apps/site/g.css': ':root {\n  --font-sans: var(--font-body), sans-serif;\n}\n' }));
   assert.equal(one.tokenDef('--font-sans', ':root', 'ui-sans-serif, system-ui'), null, 'a single declaration with another value is someone else\'s');
   assert.equal(one.tokenDef('--font-sans', ':root', 'var(--font-body),  sans-serif').line, 2);
+});
+
+test('a bare container with nothing to match offers located elements inside it and its owning component', () => {
+  const idx = new SourceIndex(repo({ 'src/components/ProjectCard.tsx': CARD, 'src/app/page.tsx': PAGE }));
+  const r = idx.locate({
+    tag: 'article', text: '', classes: '', attrs: {},
+    react: { components: ['ProjectCard', 'Page'], sites: [] },
+    nearby: [
+      { selector: 'article > div', tag: 'div', text: 'Nowhere in the source', classes: '', attrs: {} },
+      { selector: 'article > h3', tag: 'h3', text: '', classes: 'text-sm font-semibold tracking-tight', attrs: {} },
+      { selector: 'article > button', tag: 'button', text: 'Open', classes: '', attrs: { 'aria-label': 'Open project', type: 'button' } },
+    ],
+  });
+  assert.deepEqual(r.candidates, []);
+  assert.deepEqual(r.owner, { name: 'ProjectCard', file: 'src/components/ProjectCard.tsx', line: 3 });
+  assert.deepEqual(r.nearby.map((n) => [n.selector, n.file, n.line]), [
+    ['article > h3', 'src/components/ProjectCard.tsx', 6],
+    ['article > button', 'src/components/ProjectCard.tsx', 8],
+  ], 'unlocatable entries are left out');
+  assert.match(r.nearby[0].snippet, /<h3 className=/);
+});
+
+let home;
+test('a click on <main> offers the heading inside it, with its line, over GET and POST', async () => {
+  ({ frames: [home] } = await s.loupe.api('POST', '/api/frames', { frames: [{ name: 'Home', path: '/', group: 'Home' }] }));
+  const r = await s.loupe.api('GET', `/api/source/${home.id}?selector=main`);
+  assert.deepEqual(r.candidates, [], 'nothing of its own to match');
+  const h1 = r.nearby.find((n) => n.text === 'Buffalo, building');
+  assert.ok(h1, JSON.stringify(r.nearby));
+  assert.equal(h1.file, 'server.mjs');
+  assert.equal(h1.tag, 'h1');
+  assert.match(fs.readFileSync(path.join(root, 'server.mjs'), 'utf8').split('\n')[h1.line - 1], /<h1>Buffalo, building<\/h1>/);
+  const again = await s.loupe.api('GET', `/api/source/${home.id}?selector=${encodeURIComponent(h1.selector)}`);
+  assert.equal(again.element.text, 'Buffalo, building', 'a nearby selector names that element');
+  // The canvas posts the element info it got from the frame: same answer.
+  const posted = await s.loupe.api('POST', '/api/source/locate', { element: r.element });
+  assert.deepEqual(posted.nearby, r.nearby);
+});
+
+test('an element reports the tokens its styles use, with where each is declared', async () => {
+  const r = await s.loupe.api('GET', `/api/source/${home.id}?selector=button`);
+  const by = Object.fromEntries(r.tokens.map((t) => [t.name, t]));
+  assert.deepEqual(by['--button-bg'], {
+    prop: 'background', name: '--button-bg', value: '#141414', selector: ':root', declared: 'var(--accent)',
+    source: { file: 'tokens.css', line: 5, selector: ':root', value: 'var(--accent)' },
+  });
+  assert.equal(by['--radius'].prop, 'border-radius');
+  assert.equal(by['--radius'].value, '8px');
+  assert.equal(by['--radius'].source.line, 3);
+  assert.equal(new Set(r.tokens.map((t) => t.name)).size, r.tokens.length, 'deduped');
 });

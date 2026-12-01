@@ -33,13 +33,128 @@
     }
     return { components, sites, exact: node === el };
   }
-  function sourceInfo(el) {
-    if (!(el instanceof Element)) return null;
+  function attrsOf(el) {
     const attrs = {};
     for (const a of ['id', 'href', 'src', 'alt', 'placeholder', 'aria-label', 'title', 'name', 'data-testid', 'type', 'role']) {
       const v = el.getAttribute(a);
       if (v && v.length < 200) attrs[a] = v;
     }
+    return attrs;
+  }
+
+  // A selector for an element: comment pins, recorded steps, Edit-tool picks and `nearby`.
+  // Defined before the frame-only early return so __loupeSource can use it in headless pages.
+  const looksGenerated = (s) => /\d{3,}|^[a-z]{1,3}-[a-z0-9]{4,}|^:r|^radix-|^headlessui-/i.test(s);
+  function selectorFor(el) {
+    if (!(el instanceof Element)) return null;
+    const parts = [];
+    let node = el;
+    while (node && node.nodeType === 1 && node !== document.documentElement && parts.length < 6) {
+      const tag = node.tagName.toLowerCase();
+      if (node.id && !looksGenerated(node.id)) { parts.unshift(`#${CSS.escape(node.id)}`); break; }
+      const test = node.getAttribute('data-testid') || node.getAttribute('data-test');
+      if (test) { parts.unshift(`[data-testid="${CSS.escape(test)}"]`); break; }
+      const aria = node.getAttribute('aria-label');
+      let part = tag;
+      if (aria && aria.length < 60) part += `[aria-label="${aria.replace(/"/g, '\\"')}"]`;
+      else {
+        const parent = node.parentElement;
+        if (parent) {
+          const same = [...parent.children].filter((c) => c.tagName === node.tagName);
+          if (same.length > 1) part += `:nth-of-type(${same.indexOf(node) + 1})`;
+        }
+      }
+      parts.unshift(part);
+      node = node.parentElement;
+    }
+    return parts.join(' > ');
+  }
+
+  // A click on a bare container (zoomed out, it lands on <main>) has nothing to search for, so
+  // offer the elements inside it that carry their own text or classes: visible ones, own text
+  // first, then classes, shallowest first. A bounded walk with only what locate needs per
+  // element, no full sourceInfo.
+  const NEARBY_SKIP = /^(script|style|template|noscript|svg|br)$/i;
+  function nearbyOf(el) {
+    const withText = [];
+    const withClasses = [];
+    const queue = [...el.children];
+    for (let seen = 0; queue.length && seen < 400 && withText.length < 8; seen += 1) {
+      const node = queue.shift();
+      if (NEARBY_SKIP.test(node.tagName)) continue;
+      queue.push(...node.children);
+      const text = ownText(node).slice(0, 300);
+      const classes = (typeof node.getAttribute('class') === 'string' ? node.getAttribute('class') : '').trim().slice(0, 600);
+      if (!text && !classes) continue;
+      const r = node.getBoundingClientRect();
+      if (!r.width || !r.height || getComputedStyle(node).visibility === 'hidden') continue;
+      (text ? withText : withClasses).push({ node, text, classes });
+    }
+    const out = [];
+    for (const { node, text, classes } of [...withText, ...withClasses]) {
+      if (out.length >= 8) break;
+      const selector = selectorFor(node);
+      if (!selector || document.querySelector(selector) !== node) continue; // not unique
+      out.push({ selector, tag: node.tagName.toLowerCase(), text, classes, attrs: attrsOf(node), react: reactInfo(node) });
+    }
+    return out;
+  }
+
+  // Style rules that mention a custom property, from every sheet the page uses, inside
+  // @media / @supports / @layer blocks that apply right now.
+  function varRules() {
+    const out = [];
+    const walk = (rules) => {
+      for (const r of rules) {
+        if (r instanceof CSSStyleRule) { if (r.style.cssText.includes('--')) out.push(r); continue; } // nested (&) rules aren't followed
+        if (r instanceof CSSMediaRule) { if (window.matchMedia(r.media.mediaText).matches) walk(r.cssRules); continue; }
+        if (r instanceof CSSSupportsRule) { if (CSS.supports(r.conditionText)) walk(r.cssRules); continue; }
+        if (typeof CSSLayerBlockRule !== 'undefined' && r instanceof CSSLayerBlockRule) walk(r.cssRules);
+      }
+    };
+    for (const sheet of [...document.styleSheets, ...(document.adoptedStyleSheets ?? [])]) {
+      let rules;
+      // A cross-origin sheet (CDN CSS served without CORS) refuses to expose its rules, so
+      // there is nothing to read in it: skip that sheet only.
+      try { rules = sheet.cssRules; } catch (e) { if (e.name !== 'SecurityError') throw e; continue; }
+      walk(rules);
+    }
+    return out;
+  }
+  // The tokens this element's own declarations use (matching rules and its inline style), each
+  // with the value it resolves to here, and the declaration in effect (selector, declared),
+  // which is what POST /api/tokens needs to edit it.
+  const DECL_RE = /([-\w]+)\s*:\s*((?:[^;"']|"[^"]*"|'[^']*')*)/g;
+  function tokensOf(el) {
+    const rules = varRules();
+    const own = [el.style.cssText, ...rules.filter((r) => el.matches(r.selectorText)).map((r) => r.style.cssText)];
+    const cs = getComputedStyle(el);
+    const found = new Map();
+    for (const text of own) {
+      for (const [, prop, value] of text.matchAll(DECL_RE)) {
+        for (const [, name] of value.matchAll(/var\(\s*(--[\w-]+)/g)) {
+          if (!found.has(name) && found.size < 12) found.set(name, { prop, name, value: cs.getPropertyValue(name).trim() });
+        }
+      }
+    }
+    // Custom properties inherit: the one in effect is set on the nearest element that has it,
+    // by its inline style or the last matching rule.
+    for (const t of found.values()) {
+      t.selector = null;
+      t.declared = null;
+      for (let node = el; node && t.declared == null; node = node.parentElement) {
+        const inline = node.style?.getPropertyValue(t.name).trim();
+        if (inline) { t.declared = inline; break; }
+        const rule = rules.findLast((r) => r.style.getPropertyValue(t.name) && node.matches(r.selectorText));
+        if (rule) { t.selector = rule.selectorText; t.declared = rule.style.getPropertyValue(t.name).trim(); }
+      }
+    }
+    return [...found.values()];
+  }
+
+  function sourceInfo(el) {
+    if (!(el instanceof Element)) return null;
+    const attrs = attrsOf(el);
     const cs = getComputedStyle(el);
     const pick = ['display', 'font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing', 'color', 'background-color', 'padding', 'margin', 'gap', 'border', 'border-radius', 'box-shadow', 'width', 'height', 'flex-direction', 'align-items', 'justify-content'];
     const style = {};
@@ -51,6 +166,8 @@
       attrs,
       style,
       react: reactInfo(el),
+      nearby: nearbyOf(el),
+      tokens: tokensOf(el),
     };
   }
   // ---------- light / dark per frame ----------
@@ -174,31 +291,6 @@
   setInterval(reportLocation, 400);
 
   // ---------- describing elements ----------
-  const looksGenerated = (s) => /\d{3,}|^[a-z]{1,3}-[a-z0-9]{4,}|^:r|^radix-|^headlessui-/i.test(s);
-  function selectorFor(el) {
-    if (!(el instanceof Element)) return null;
-    const parts = [];
-    let node = el;
-    while (node && node.nodeType === 1 && node !== document.documentElement && parts.length < 6) {
-      const tag = node.tagName.toLowerCase();
-      if (node.id && !looksGenerated(node.id)) { parts.unshift(`#${CSS.escape(node.id)}`); break; }
-      const test = node.getAttribute('data-testid') || node.getAttribute('data-test');
-      if (test) { parts.unshift(`[data-testid="${CSS.escape(test)}"]`); break; }
-      const aria = node.getAttribute('aria-label');
-      let part = tag;
-      if (aria && aria.length < 60) part += `[aria-label="${aria.replace(/"/g, '\\"')}"]`;
-      else {
-        const parent = node.parentElement;
-        if (parent) {
-          const same = [...parent.children].filter((c) => c.tagName === node.tagName);
-          if (same.length > 1) part += `:nth-of-type(${same.indexOf(node) + 1})`;
-        }
-      }
-      parts.unshift(part);
-      node = node.parentElement;
-    }
-    return parts.join(' > ');
-  }
   const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
   function labelFor(el) {
     const target = el.closest('a,button,[role="button"],[role="link"],[role="tab"],[role="menuitem"],input,select,summary,label') || el;
