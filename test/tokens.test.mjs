@@ -70,3 +70,20 @@ test('Tokens tab: typing previews in the live frame, Enter writes the stylesheet
   await page.waitForFunction(() => document.querySelector('#toasts')?.textContent.includes('--accent → #2f6bff'));
   assert.match(css(), /^ {2}--accent: #2f6bff;$/m);
 });
+
+test('a token written from the canvas is one ⌘Z; an agent\'s write is not in history', async () => {
+  const before = css();
+  const human = (body) => page.evaluate((b) => fetch('/api/tokens', { method: 'POST', headers: { 'content-type': 'application/json', 'x-loupe-actor': 'human' }, body: JSON.stringify(b) }).then((r) => r.json()), body);
+  await human({ name: '--radius', value: '14px' });
+  assert.match(css(), /^ {2}--radius: 14px;$/m);
+  await s.loupe.api('POST', '/api/tokens', { name: '--space-0', value: '6px' }); // agent
+  assert.equal((await s.loupe.api('GET', '/api/history')).undo, 'Change --radius');
+  await s.loupe.api('POST', '/api/undo', {});
+  assert.doesNotMatch(css(), /--radius: 14px/);
+  assert.match(css(), /^ {2}--space-0: 6px;$/m, 'the agent\'s change survives your undo');
+  await s.loupe.api('POST', '/api/redo', {});
+  assert.match(css(), /^ {2}--radius: 14px;$/m);
+  await s.loupe.api('POST', '/api/undo', {});
+  await s.loupe.api('POST', '/api/tokens', { name: '--space-0', value: before.match(/--space-0: ([^;]+);/)[1] });
+  assert.equal(css(), before);
+});

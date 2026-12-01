@@ -3,8 +3,8 @@
 A design canvas like pen.dev, except every frame is your running product. There are no drawings, so nothing drifts from the code. Agents are first-class users: everything you can see or do on the canvas, an agent can do over MCP.
 
 - **Frames** are live iframes of your dev server, served through a proxy that injects a small script. Far away, or past the budget of six live frames, they're stills at the size they're shown, refreshed when code changes.
-- **Flows**: select a frame and press `R`, then click through the app. Each new screen becomes the next frame, joined by an arrow labelled with what you clicked. `⌘S` captures a state with no URL (an open menu, a half-filled form) as a frame that replays its steps. `P` plays the flow for real.
-- **Point at an element**: select a frame, then click anything inside it. A panel opens next to the element with the file and line that render it (the nearest component in your repo, through CSS modules and `cn()`), where its text is set, the CSS rule behind its classes and the tokens its styles use. Change the text, classes or a token there and the source is edited; the frame hot-reloads. *Undo last edit* reverts it. Click a container with nothing of its own and it lists the elements inside it you can jump to. Hold Alt and hover to measure the distance to another element (or to the container's edges), in the app's own pixels. Double-click uses the app instead; Esc closes the panel. Agents get the same with `loupe_source` and `loupe_edit_source`.
+- **Flows**: double-click a frame (or press `I`) and use the app. Each new screen you reach lands as the next frame to the right, faint, joined by an arrow labelled with what you clicked. `⌘S` captures a state with no URL (an open menu, a half-filled form) the same way, as a frame that replays its steps. *Keep* (or a click on the faint frame) keeps it and every frame before it, as one undo step; when you stop using the app (Esc, or select something else) the ones you didn't keep go. A flow that starts in *Unsorted* gets its own group, named after where it starts. At most 8 wait at once. `P` plays the flow for real.
+- **Point at an element**: select a frame, then click anything inside it. A panel opens next to the element with the file and line that render it (the nearest component in your repo, through CSS modules and `cn()`), where its text is set, the CSS rule behind its classes and the tokens its styles use. Change the text, classes or a token there and the source is edited; the frame hot-reloads and the panel reads the element again once it does. `⌘Z` reverts the edit like any canvas change. Click a container with nothing of its own and it lists the elements inside it you can jump to. Hold Alt and hover to measure the distance to another element (or to the container's edges), in the app's own pixels. Double-click uses the app instead; Esc closes the panel. Agents get the same with `loupe_source` and `loupe_edit_source`.
 - **Comment or ask, at the element**: the same panel has one box. *Comment* pins a note to that element's selector. *Ask agent* pins the note and starts an agent on it; its progress shows in the note's thread and on its pin, and it replies there when done. With 2–4 takes, the request runs as variations instead (below). On a frame, the inspector's *Ask an agent* box does the same for the whole screen.
 - **Tokens**: the Tokens tab lists the app's CSS custom properties as the selected frame renders them (colors, sizes, numbers), each tied to the line in your CSS that declares it. Typing previews the value in every live frame; Enter writes the declaration. Aliases (`--color-sage: var(--sage)`) edit the token they point to. Values that come from a library aren't claimed.
 - **Light and dark**: a frame can follow the app or be forced light or dark (inspector → Render), with a one-click copy in the other scheme below it. It works inside the real app: media queries, `matchMedia`, `color-scheme`, and a `.dark` class when your CSS uses one. Stills and agent screenshots match.
@@ -51,12 +51,12 @@ Tools: `loupe_board`, `loupe_add_frames`, `loupe_update`, `loupe_remove`, `loupe
 | Arrows | Nudge the selection (`⇧` for 32 px) |
 | Delete | Delete the selection |
 | `⌘Z` / `⇧⌘Z` | Undo / redo |
-| `I` | Use every frame live |
-| Double-click | Use one frame live |
+| `I` | Use every frame live (records the flow, like double-click) |
+| Double-click | Use one frame live: new screens land to the right as faint frames to keep |
 | `B` `O` `L` `A` `T` `N` `D` | Rectangle, ellipse, line, arrow, text, sticky note, pen |
-| `⌘P` | Command palette: actions, frames, notes |
+| `⌘P` | Command palette: actions, frames, notes. Type a path (`/settings`) for a new frame there |
 | `⌘F` | Find frames and notes |
-| `R` | Record a flow; `⌘S` captures a state while recording |
+| `⌘S` | Capture the state of the frame you're using live |
 | `P` | Play the selected frame's flow |
 | `F` | New frame |
 | `⌘D` | Variant of the selected frame |

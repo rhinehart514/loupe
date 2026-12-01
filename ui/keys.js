@@ -6,12 +6,11 @@ import { zoomAt, fitAll, zoomToItems } from './view.js';
 import { select, setSelection, selectedBoxes } from './selection.js';
 import { setTool, setLiveFrame } from './tools.js';
 import { addFrame, addVariant, removeItems, nudge, undo, redo } from './actions.js';
-import { startRecording, stopRecording, captureState } from './recording.js';
+import { captureState } from './recording.js';
 import { playFlow, player, closePlayer } from './player.js';
 import { closePop } from './comments.js';
 import { setSpace, spaceDown } from './pointer.js';
 import { itemById } from './state.js';
-import { toast } from './toast.js';
 import { SNAP } from './dom.js';
 
 function registered(e) {
@@ -35,7 +34,6 @@ export function handleKey(e) {
   if (k === 'Escape') {
     if (player) return closePlayer();
     if (state.pop) return closePop();
-    if (state.rec) return stopRecording();
     if (state.live) return setLiveFrame(null);
     if (state.tool !== 'move') return setTool('move');
     if (state.selection.size) return select(null);
@@ -44,7 +42,7 @@ export function handleKey(e) {
   if (registered(e)) return;
   if (mod && (k === 'z' || k === 'Z')) { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
   if (mod && (k === 'y' || k === 'Y')) { e.preventDefault(); return redo(); }
-  if (mod && (k === 's' || k === 'S')) { e.preventDefault(); if (state.rec) captureState(); else toast('⌘S captures a state while recording (R)'); return; }
+  if (mod && (k === 's' || k === 'S')) { e.preventDefault(); captureState(); return; }
   if (mod && (k === 'd' || k === 'D')) { e.preventDefault(); if (state.sel && kindOf(state.sel) === 'frame') addVariant(state.sel); return; }
   if (mod && (k === 'a' || k === 'A')) { e.preventDefault(); return setSelection([...state.board.frames, ...state.board.refs, ...(state.board.shapes ?? [])].map((x) => x.id), state.sel); }
   if (mod && k === '0') { e.preventDefault(); return zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 1 / state.view.z); }
@@ -60,7 +58,6 @@ export function handleKey(e) {
     case 'v': return setTool('move');
     case 'h': return setTool('hand');
     case 'i': return setTool(state.tool === 'interact' ? 'move' : 'interact');
-    case 'r': return state.rec ? stopRecording() : startRecording(state.sel);
     case 'f': return addFrame();
     case 'p': return playFlow(state.sel);
     case 'backspace':

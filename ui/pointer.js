@@ -2,7 +2,7 @@
 // middle button drag pans, Move-tool drag on empty canvas draws a selection marquee,
 // drag on items moves everything selected, shift-click adds to the selection.
 import { h, canvas, overlay, snap } from './dom.js';
-import { state, kindOf, itemById } from './state.js';
+import { state, emit, kindOf, itemById, frameById } from './state.js';
 import { applyView, zoomAt, panBy, toWorld } from './view.js';
 import { select, setSelection, selectedBoxes } from './selection.js';
 import { els, placeAt, setHover } from './frames.js';
@@ -149,6 +149,7 @@ canvas.addEventListener('pointerdown', (e) => {
     if (state.tool === 'move') return marquee(e, r);
     return pan(e, r);
   }
+  if (frameById(id)?.pending === true) emit('keep', id); // clicking a pending frame keeps it
   if (e.shiftKey) { select(id, { toggle: true }); return; }
   if (kindOf(id) === 'edge') { select(id); return; }
   if (!state.selection.has(id)) select(id);
@@ -158,7 +159,8 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 canvas.addEventListener('dblclick', (e) => {
-  const el = e.target.closest('.frame');
+  // The press captured the pointer (drag-move), so the event targets the canvas: hit-test.
+  const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('.frame');
   if (!el || state.tool !== 'move') return;
   select(el.dataset.id);
   setLiveFrame(el.dataset.id);
