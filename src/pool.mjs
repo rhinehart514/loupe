@@ -106,15 +106,19 @@ export class PagePool {
     return next;
   }
 
-  // Downscale an image in the browser we already run: no native image dependency.
-  // Returns one buffer per width (null where the image is already that small).
-  async downscale(buf, widths, type = 'image/jpeg', quality = 0.74) {
+  // A blank page in the browser we already run, for image work: no native image dependency.
+  #utilPage() {
     this.util ??= (async () => {
       const b = await this.#browser();
       const ctx = await b.newContext({ viewport: { width: 64, height: 64 } });
       return ctx.newPage();
     })();
-    const page = await this.util;
+    return this.util;
+  }
+
+  // Downscale an image. Returns one buffer per width (null where the image is already that small).
+  async downscale(buf, widths, type = 'image/jpeg', quality = 0.74) {
+    const page = await this.#utilPage();
     const out = await page.evaluate(async ({ src, widths, quality }) => {
       const img = new Image();
       img.src = src;
@@ -131,6 +135,28 @@ export class PagePool {
       });
     }, { src: `data:${type};base64,${buf.toString('base64')}`, widths, quality });
     return out.map((b) => (b ? Buffer.from(b, 'base64') : null));
+  }
+
+  // How many pixels differ visibly between two stills (PNG or JPEG), compared at up to 640px
+  // wide. Different sizes count as all different. JPEG noise stays under the threshold.
+  async pixelDiff(a, b) {
+    const page = await this.#utilPage();
+    const uri = (buf) => `data:${buf[0] === 0x89 ? 'image/png' : 'image/jpeg'};base64,${buf.toString('base64')}`;
+    return page.evaluate(async ({ a, b }) => {
+      const load = async (src) => { const img = new Image(); img.src = src; await img.decode(); return img; };
+      const [x, y] = await Promise.all([load(a), load(b)]);
+      if (x.naturalWidth !== y.naturalWidth || x.naturalHeight !== y.naturalHeight) return { changed: Infinity, total: 0 };
+      const w = Math.min(640, x.naturalWidth);
+      const h = Math.max(1, Math.round((x.naturalHeight * w) / x.naturalWidth));
+      const px = (img) => { const c = new OffscreenCanvas(w, h); const g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; };
+      const p = px(x);
+      const q = px(y);
+      let changed = 0;
+      for (let i = 0; i < p.length; i += 4) {
+        if (Math.max(Math.abs(p[i] - q[i]), Math.abs(p[i + 1] - q[i + 1]), Math.abs(p[i + 2] - q[i + 2])) > 32) changed += 1;
+      }
+      return { changed, total: w * h };
+    }, { a: uri(a), b: uri(b) });
   }
 
   async screenshot(frameId, url, frame, { fullPage = false, type = 'png', quality } = {}) {
