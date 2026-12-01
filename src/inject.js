@@ -226,6 +226,12 @@
     }
     const t = e.target;
     const typing = t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName));
+    // Command palette and find on the canvas, unless you're editing text in the app.
+    if ((e.metaKey || e.ctrlKey) && /^[pf]$/i.test(e.key) && !typing) {
+      e.preventDefault();
+      send({ type: 'key', key: e.key.toLowerCase(), mod: true });
+      return;
+    }
     // Undo / redo the canvas, unless you're editing text in the app.
     if ((e.metaKey || e.ctrlKey) && /^[zy]$/i.test(e.key) && !typing) {
       e.preventDefault();

@@ -87,7 +87,7 @@ registerInspectorSection({
 });
 
 const SHORTCUTS = [
-  ['Move', 'V'], ['Hand', 'H or Space'], ['Use frames live', 'I'], ['Comment', 'C'], ['Record a flow', 'R'], ['New frame', 'F'],
+  ['Move', 'V'], ['Hand', 'H or Space'], ['Use frames live', 'I'], ['Comment', 'C'], ['Edit an element in its source', 'E'], ['Record a flow', 'R'], ['New frame', 'F'],
   ['Capture state while recording', '⌘S'], ['Play flow', 'P'], ['Variant of selection', '⌘D'], ['Undo / redo', '⌘Z / ⇧⌘Z'],
   ['Add to selection', 'Shift-click'], ['Select an area', 'Drag on canvas'], ['Select all', '⌘A'],
   ['Zoom to fit', '⇧1'], ['Zoom to selection', '⇧2'], ['Live in one frame', 'Double-click'],

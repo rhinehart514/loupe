@@ -51,6 +51,8 @@ Tools: `loupe_board`, `loupe_add_frames`, `loupe_update`, `loupe_remove`, `loupe
 | Double-click | Use one frame live |
 | `C` | Comment |
 | `E` | Edit an element in its source |
+| `⌘P` | Command palette: actions, frames, notes |
+| `⌘F` | Find frames and notes |
 | `R` | Record a flow; `⌘S` captures a state while recording |
 | `P` | Play the selected frame's flow |
 | `F` | New frame |

@@ -2,3 +2,4 @@
 // Order here is load order; panels and sections sort by their own `order`.
 // import './features/example.js';
 import './features/source.js';
+import './features/palette.js';
