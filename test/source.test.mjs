@@ -1,0 +1,173 @@
+// Element -> source: locating the lines that render an element, exact edits there, and the
+// canvas Edit tool end to end (click an element in a live frame, edit its text, file changes).
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { SourceIndex } from '../src/source.mjs';
+import { stack, launchBrowser } from './harness.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+function repo(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'loupe-src-'));
+  for (const [f, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.writeFileSync(path.join(dir, f), text);
+  }
+  after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+const CARD = `import { cn } from '@/lib/cn';
+
+export function ProjectCard({ project, active }) {
+  return (
+    <article className="rounded-xl border border-stone-200 bg-white p-4">
+      <h3 className="text-sm font-semibold tracking-tight">{project.name}</h3>
+      <p className={cn('text-xs text-stone-500', active && 'text-stone-900')}>Updated this week</p>
+      <button type="button" aria-label="Open project">Open</button>
+    </article>
+  );
+}
+`;
+const PAGE = `export default function Page() {
+  return <main className="mx-auto max-w-3xl"><h1 className="text-3xl font-semibold">Projects</h1></main>;
+}
+`;
+
+test('locates an element by its class string, text and tag', () => {
+  const idx = new SourceIndex(repo({ 'src/components/ProjectCard.tsx': CARD, 'src/app/page.tsx': PAGE, 'node_modules/x/index.js': 'export const a = "Projects";' }));
+  const r = idx.locate({ tag: 'h1', text: 'Projects', classes: 'text-3xl font-semibold', attrs: {} });
+  assert.equal(r.candidates[0].file, 'src/app/page.tsx');
+  assert.equal(r.candidates[0].line, 2);
+  assert.ok(r.confident);
+  assert.ok(!r.candidates.some((c) => c.file.includes('node_modules')));
+});
+
+test('classes assembled with cn() still locate by their distinctive classes', () => {
+  const idx = new SourceIndex(repo({ 'src/components/ProjectCard.tsx': CARD }));
+  const r = idx.locate({ tag: 'p', text: 'Updated this week', classes: 'text-xs text-stone-500 text-stone-900', attrs: {} });
+  assert.equal(r.candidates[0].line, 7);
+});
+
+test('React call sites and component names pick the right file among lookalikes', () => {
+  const twin = CARD.replace('ProjectCard', 'ArchivedCard');
+  const idx = new SourceIndex(repo({ 'src/components/ProjectCard.tsx': CARD, 'src/components/ArchivedCard.tsx': twin }));
+  const r = idx.locate({
+    tag: 'button', text: 'Open', classes: '', attrs: { 'aria-label': 'Open project', type: 'button' },
+    react: { components: ['ArchivedCard'], sites: [{ file: 'webpack-internal:///(app-pages-browser)/./src/components/ArchivedCard.tsx', line: 20 }] },
+  });
+  assert.equal(r.candidates[0].file, 'src/components/ArchivedCard.tsx');
+  assert.equal(r.candidates[0].line, 8);
+});
+
+test('CSS-module classes find their component line and rule; text passed as a prop finds its caller; tests are ignored', () => {
+  const idx = new SourceIndex(repo({
+    'src/states/State.tsx': `import styles from "./states.module.css";
+const icons = {};
+
+export function WholePageState({ title, as: Heading = "h1" }) {
+  const Icon = icons.x;
+  return <section className={styles.state}>
+    <Heading className={styles.title}>{title}</Heading>
+  </section>;
+}
+`,
+    'src/states/states.module.css': `.state { display: grid; }
+.title { font-size: 20px; }
+`,
+    'src/app/page.tsx': `export default function Page() {
+  return <WholePageState title="Not open yet" />;
+}
+`,
+    'src/__tests__/state.test.tsx': `expect(html).toContain("<h1>Not open yet</h1>");`,
+  }));
+  const r = idx.locate({ tag: 'h1', text: 'Not open yet', classes: 'states-module__-Fo1nq__title', attrs: {}, react: { components: ['LinkLike', 'WholePageState', 'Page'], sites: [] } });
+  assert.deepEqual([r.candidates[0].file, r.candidates[0].line], ['src/states/State.tsx', 7]);
+  assert.deepEqual([r.text[0].file, r.text[0].line], ['src/app/page.tsx', 2]);
+  assert.deepEqual(r.css.map((c) => [c.file, c.line, c.rule]), [['src/states/states.module.css', 2, '.title']]);
+  assert.ok(![...r.candidates, ...r.text].some((c) => c.file.includes('__tests__')));
+});
+
+test('stack URLs from webpack, vite and file map to repo files', () => {
+  const idx = new SourceIndex(repo({ 'apps/web/src/app/page.tsx': PAGE }));
+  assert.equal(idx.fileForSite('webpack-internal:///(app-pages-browser)/./src/app/page.tsx'), 'apps/web/src/app/page.tsx');
+  assert.equal(idx.fileForSite('http://localhost:5173/src/app/page.tsx?t=1700000000'), 'apps/web/src/app/page.tsx');
+  assert.equal(idx.fileForSite('/nope/elsewhere.tsx'), null);
+});
+
+test('edits replace an exact string near the line, and refuse anything ambiguous or outside the repo', () => {
+  const dir = repo({ 'src/components/ProjectCard.tsx': CARD });
+  const idx = new SourceIndex(dir);
+  const file = 'src/components/ProjectCard.tsx';
+  const r = idx.edit({ file, line: 6, from: 'text-sm font-semibold tracking-tight', to: 'text-base font-semibold tracking-tight' });
+  assert.equal(r.line, 6);
+  assert.match(fs.readFileSync(path.join(dir, file), 'utf8'), /<h3 className="text-base font-semibold tracking-tight">/);
+  idx.edit(r.undo);
+  assert.equal(fs.readFileSync(path.join(dir, file), 'utf8'), CARD);
+  // Two "text-stone" strings near line 7: refuse rather than guess.
+  assert.throws(() => idx.edit({ file, line: 7, from: 'text-stone', to: 'text-zinc' }), /2 times/);
+  assert.throws(() => idx.edit({ file, line: 3, from: 'Nowhere', to: 'x' }), /Couldn't find/);
+  assert.throws(() => idx.edit({ file: '../outside.tsx', line: 1, from: 'a', to: 'b' }), /isn't a source file/);
+  assert.equal(fs.readFileSync(path.join(dir, file), 'utf8'), CARD);
+});
+
+// ---------- end to end: the canvas Edit tool and the MCP route ----------
+let s;
+let browser;
+let page;
+let root;
+let frame;
+before(async () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'loupe-src-e2e-'));
+  fs.copyFileSync(path.join(HERE, '..', 'demo', 'server.mjs'), path.join(root, 'server.mjs'));
+  s = await stack({ root });
+  ({ frames: [frame] } = await s.loupe.api('POST', '/api/frames', { frames: [{ name: 'Projects', path: '/projects', group: 'Projects' }] }));
+  browser = await launchBrowser();
+  page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  await page.goto(s.loupe.url);
+  await page.waitForSelector('.frame iframe');
+});
+after(async () => { await browser?.close(); await s?.close(); fs.rmSync(root, { recursive: true, force: true }); });
+
+test('agents find an element\'s source by selector', async () => {
+  const r = await s.loupe.api('GET', `/api/source/${frame.id}?selector=h1`);
+  assert.equal(r.element.text, 'Projects');
+  assert.equal(r.candidates[0].file, 'server.mjs');
+  assert.match(r.candidates[0].snippet, /<h1>Projects<\/h1>/);
+});
+
+test('Edit tool: click an element, see its source line, change its text in the file', async () => {
+  await page.click('.row:has-text("Projects")');
+  await page.waitForTimeout(500);
+  await page.keyboard.press('e');
+  await page.waitForSelector('.tool[aria-label^="Edit"][aria-pressed="true"]');
+  await page.frameLocator(`iframe[name="${frame.id}"]`).locator('h1').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: r.left + 5, clientY: r.top + 5 }));
+  });
+  await page.waitForSelector('#inspector .drift code:has-text("server.mjs:")');
+  const where = await page.locator('#inspector .drift code').textContent();
+  const line = Number(where.split(':')[1]);
+  assert.match(fs.readFileSync(path.join(root, 'server.mjs'), 'utf8').split('\n')[line - 1], /<h1>Projects<\/h1>/);
+
+  const text = page.locator('#inspector label.field:has-text("Text") input');
+  await text.fill('All projects');
+  await text.press('Enter');
+  await page.waitForFunction(() => document.querySelector('#toasts')?.textContent.includes('Saved to server.mjs'));
+  const src = fs.readFileSync(path.join(root, 'server.mjs'), 'utf8');
+  assert.match(src, /<h1>All projects<\/h1>/);
+  assert.match(src, /data-link>Projects<\/a>/, 'the nav link with the same word is untouched');
+
+  await page.click('#inspector button:has-text("Undo last edit")');
+  await page.waitForFunction(() => document.querySelector('#toasts')?.textContent.includes('Reverted'));
+  assert.equal(fs.readFileSync(path.join(root, 'server.mjs'), 'utf8'), fs.readFileSync(path.join(HERE, '..', 'demo', 'server.mjs'), 'utf8'));
+  assert.equal(await text.inputValue(), 'Projects', 'the field shows the reverted text');
+
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.tool[aria-label="Move"][aria-pressed="true"]');
+  assert.equal(await page.locator('#inspector .drift code').count(), 0, 'leaving the tool clears the element');
+});

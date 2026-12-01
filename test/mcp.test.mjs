@@ -34,7 +34,7 @@ after(async () => { await client?.close(); await s?.close(); });
 
 test('lists every tool', async () => {
   const names = (await client.listTools()).tools.map((x) => x.name);
-  for (const n of ['loupe_board', 'loupe_add_frames', 'loupe_update', 'loupe_remove', 'loupe_link', 'loupe_comments', 'loupe_reply', 'loupe_add_refs', 'loupe_add_target', 'loupe_add_frame_note', 'loupe_view_image', 'loupe_inspect', 'loupe_check', 'loupe_act', 'loupe_screenshot']) {
+  for (const n of ['loupe_board', 'loupe_add_frames', 'loupe_update', 'loupe_remove', 'loupe_link', 'loupe_comments', 'loupe_reply', 'loupe_add_refs', 'loupe_add_target', 'loupe_add_frame_note', 'loupe_view_image', 'loupe_inspect', 'loupe_check', 'loupe_act', 'loupe_screenshot', 'loupe_source', 'loupe_edit_source']) {
     assert.ok(names.includes(n), `missing ${n}`);
   }
 });
@@ -75,6 +75,13 @@ test('screenshots a frame, then puts the image on the canvas as a reference', as
   assert.equal(out.refs.length, 1);
   assert.equal(out.refs[0].caption, 'Reference — empty state');
   assert.ok(!out.failed);
+});
+
+test('finds the source line of an element (read-only: the root here is the real demo)', async () => {
+  const r = JSON.parse(t(await callTool('loupe_source', { id: prof.id, selector: 'h1' })));
+  assert.equal(r.element.text, 'Profile');
+  assert.equal(r.candidates[0].file, 'server.mjs');
+  assert.match(r.candidates[0].snippet, /<h1>Profile<\/h1>/);
 });
 
 test('inspect, check and act see the live page', async () => {

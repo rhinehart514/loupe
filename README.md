@@ -4,6 +4,7 @@ A design canvas like pen.dev, except every frame is your running product. There 
 
 - **Frames** are live iframes of your dev server, served through a proxy that injects a small script. Far away, or past the budget of six live frames, they're stills at the size they're shown, refreshed when code changes.
 - **Flows**: select a frame and press `R`, then click through the app. Each new screen becomes the next frame, joined by an arrow labelled with what you clicked. `⌘S` captures a state with no URL (an open menu, a half-filled form) as a frame that replays its steps. `P` plays the flow for real.
+- **Edit in place**: press `E` and click any element. The inspector shows the file and line that render it (the nearest component in your repo, through CSS modules and `cn()`), where its text is set, and the CSS rule behind its classes. Change the text or classes there and the source file is edited; the frame hot-reloads. *Undo last edit* reverts it. Agents get the same with `loupe_source` and `loupe_edit_source`.
 - **Comments**: press `C` and click any element. The note is pinned to that element's CSS selector, and agents read it over MCP.
 - **Variants and worktrees**: register another dev server as a target, and a frame can point at it.
 - **References**: in a frame's inspector, *Mobbin flows*, *Mobbin screens* and *21st.dev components* each start an agent. Mobbin flows land as one row per app under your flow, in step order. 21st.dev candidates get a *Use this in the frame* button that rebuilds the component in your code.
@@ -33,7 +34,7 @@ Requires Node 24+ and a Chromium for the warm pages behind stills and agent tool
 claude mcp add loupe -s user -- node /path/to/loupe/bin/loupe-mcp.mjs   # LOUPE_URL defaults to http://localhost:4400
 ```
 
-Tools: `loupe_board`, `loupe_add_frames`, `loupe_update`, `loupe_remove`, `loupe_link`, `loupe_comments`, `loupe_reply`, `loupe_add_refs`, `loupe_add_target`, `loupe_add_frame_note`, `loupe_view_image`, `loupe_inspect`, `loupe_check`, `loupe_act`, `loupe_screenshot`.
+Tools: `loupe_board`, `loupe_add_frames`, `loupe_update`, `loupe_remove`, `loupe_link`, `loupe_comments`, `loupe_reply`, `loupe_add_refs`, `loupe_add_target`, `loupe_add_frame_note`, `loupe_view_image`, `loupe_inspect`, `loupe_check`, `loupe_act`, `loupe_screenshot`, `loupe_source`, `loupe_edit_source`.
 
 ## Keys
 
@@ -49,6 +50,7 @@ Tools: `loupe_board`, `loupe_add_frames`, `loupe_update`, `loupe_remove`, `loupe
 | `I` | Use every frame live |
 | Double-click | Use one frame live |
 | `C` | Comment |
+| `E` | Edit an element in its source |
 | `R` | Record a flow; `⌘S` captures a state while recording |
 | `P` | Play the selected frame's flow |
 | `F` | New frame |

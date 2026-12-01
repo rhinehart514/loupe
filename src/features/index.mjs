@@ -6,6 +6,7 @@ import senses from './senses.mjs';
 import stills from './stills.mjs';
 import jobs from './jobs.mjs';
 import undo from './undo.mjs';
+import source from './source.mjs';
 
 export default [
   board,
@@ -14,4 +15,5 @@ export default [
   stills,
   jobs,
   undo,
+  source,
 ];

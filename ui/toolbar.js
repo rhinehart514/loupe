@@ -38,6 +38,7 @@ const TOOLS = [
   ['hand', 'Hand', 'H', 'hand'],
   ['interact', 'Use frames live', 'I', 'interact'],
   ['comment', 'Comment', 'C', 'comment'],
+  ['edit', 'Edit an element in its source', 'E', 'edit'],
 ];
 TOOLS.forEach(([id, label, key, ic], i) => registerToolbarItem({ id: `tool.${id}`, order: 100 + i, render: () => toolButton(label, key, ic, state.tool === id, () => setTool(id)) }));
 registerToolbarItem({ id: 'record', order: 200, render: () => toolButton(state.rec ? 'Stop recording' : 'Record a flow from the selected frame', 'R', 'record', !!state.rec, () => (state.rec ? stopRecording() : startRecording(state.sel)), 'rec') });

@@ -1,4 +1,4 @@
-// The current tool (move, hand, interact, comment).
+// The current tool (move, hand, interact, comment, edit).
 import { state, emit } from './state.js';
 
 export function setTool(tool) {

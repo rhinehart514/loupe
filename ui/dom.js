@@ -21,6 +21,7 @@ export const ICON = {
   move: '<path d="M5 3.5 18.5 9.6l-5.9 1.7-2 5.7z"/>',
   hand: '<path d="M8 11V5.5a1.5 1.5 0 0 1 3 0V10m0-.5V4a1.5 1.5 0 0 1 3 0v6m0-4.5a1.5 1.5 0 0 1 3 0V13a6 6 0 0 1-6 6h-.6a6 6 0 0 1-4.6-2.2L3.6 14a1.5 1.5 0 0 1 2.3-1.9L8 14"/>',
   interact: '<path d="M9 9l10.5 3.8-4.6 1.7-1.7 4.6z"/><path d="M5 5.5 3.5 4M9 3V1.2M5 9H3"/>',
+  edit: '<path d="M13.5 4.5l4 4L8 18H4v-4z"/><path d="M11.5 6.5l4 4"/>',
   comment: '<path d="M4 18.5V7.5a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H8z"/>',
   record: '<circle cx="11" cy="11" r="7.5"/><circle cx="11" cy="11" r="3" fill="currentColor" stroke="none"/>',
   frame: '<path d="M6 2.5v17M16 2.5v17M2.5 6h17M2.5 16h17"/>',

@@ -34,7 +34,7 @@ export function updateLOD() {
   const z = state.view.z;
   const W = canvas.clientWidth;
   const H = canvas.clientHeight;
-  const minPx = state.tool === 'comment' || state.tool === 'interact' ? 200 : LIVE_MIN_PX;
+  const minPx = state.tool === 'comment' || state.tool === 'edit' || state.tool === 'interact' ? 200 : LIVE_MIN_PX;
   const want = [];
   const visible = [];
   for (const f of state.board.frames) {

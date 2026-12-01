@@ -2,7 +2,61 @@
 // Inert unless the page is a frame on the Loupe canvas. Talks to the canvas over postMessage.
 (() => {
   const cfg = window.__LOUPE__;
-  if (!cfg || window.parent === window || window.__loupeLoaded) return;
+  if (!cfg) return;
+
+  // ---------- where an element comes from (canvas Edit tool, loupe_source) ----------
+  // What a source search needs: the element's own text, classes and stable attributes, and
+  // in a React dev build the component chain and the call site of its JSX.
+  const ownText = (el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').replace(/\s+/g, ' ').trim();
+  const STACK_SKIP = /node_modules|react-dom|react-server|jsx-dev-runtime|jsx-runtime|next\/dist|<anonymous>|\/_next\/static\/chunks\/(?!app|pages)/;
+  function reactInfo(el) {
+    let node = el;
+    let key;
+    while (node && !(key = Object.keys(node).find((k) => k.startsWith('__reactFiber$')))) node = node.parentElement;
+    if (!key) return null;
+    const fiber = node[key];
+    const components = [];
+    for (let f = fiber; f && components.length < 8; f = f.return) {
+      const t = f.type;
+      const name = typeof t === 'function' ? t.displayName || t.name : t?.displayName || t?.render?.displayName || t?.render?.name;
+      if (name && /^[A-Z]/.test(name) && !components.includes(name)) components.push(name);
+    }
+    const sites = [];
+    for (let f = fiber; f && sites.length < 4; f = f._debugOwner ?? f.return) {
+      const stack = f._debugStack?.stack ?? (typeof f._debugSource === 'object' && f._debugSource ? `at x (${f._debugSource.fileName}:${f._debugSource.lineNumber}:1)` : '');
+      for (const line of String(stack).split('\n')) {
+        const m = line.match(/\(?((?:webpack-internal|file|https?|\/)[^()\s]*?):(\d+):(\d+)\)?\s*$/);
+        if (!m || STACK_SKIP.test(m[1])) continue;
+        sites.push({ file: m[1], line: Number(m[2]) });
+        break;
+      }
+    }
+    return { components, sites, exact: node === el };
+  }
+  function sourceInfo(el) {
+    if (!(el instanceof Element)) return null;
+    const attrs = {};
+    for (const a of ['id', 'href', 'src', 'alt', 'placeholder', 'aria-label', 'title', 'name', 'data-testid', 'type', 'role']) {
+      const v = el.getAttribute(a);
+      if (v && v.length < 200) attrs[a] = v;
+    }
+    const cs = getComputedStyle(el);
+    const pick = ['display', 'font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing', 'color', 'background-color', 'padding', 'margin', 'gap', 'border', 'border-radius', 'box-shadow', 'width', 'height', 'flex-direction', 'align-items', 'justify-content'];
+    const style = {};
+    for (const k of pick) { const v = cs.getPropertyValue(k); if (v && !/^(none|normal|auto|0px|rgba\(0, 0, 0, 0\)|0px none.*)$/.test(v)) style[k] = v; }
+    return {
+      tag: el.tagName.toLowerCase(),
+      text: ownText(el).slice(0, 300),
+      classes: (typeof el.getAttribute('class') === 'string' ? el.getAttribute('class') : '').trim().slice(0, 600),
+      attrs,
+      style,
+      react: reactInfo(el),
+    };
+  }
+  // A bad selector throws, so agents see why (page.evaluate passes the error on).
+  window.__loupeSource = (sel) => sourceInfo(typeof sel === 'string' ? document.querySelector(sel) : sel);
+
+  if (window.parent === window || window.__loupeLoaded) return;
   window.__loupeLoaded = true;
 
   const UI = cfg.ui;
@@ -97,13 +151,30 @@
     Object.assign(tagEl.style, { display: 'block', left: `${r.left}px`, top: `${Math.max(0, r.top - 20)}px` });
   }
 
+  const picking = () => mode === 'pick' || mode === 'inspect';
+  // The element being edited stays outlined while the Edit tool is on.
+  let picked = null;
+  let pickedBox = null;
+  function outlinePicked() {
+    if (!pickedBox) {
+      pickedBox = document.createElement('div');
+      pickedBox.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483646;border:2px solid #3b82f6;border-radius:2px;display:none';
+      document.documentElement.append(pickedBox);
+    }
+    if (mode !== 'inspect' || !picked?.isConnected) { pickedBox.style.display = 'none'; return; }
+    const r = picked.getBoundingClientRect();
+    Object.assign(pickedBox.style, { display: 'block', left: `${r.left - 1}px`, top: `${r.top - 1}px`, width: `${r.width + 2}px`, height: `${r.height + 2}px` });
+  }
+  addEventListener('scroll', () => picked && outlinePicked(), true);
+  addEventListener('resize', () => picked && outlinePicked());
+
   addEventListener('mousemove', (e) => {
-    if (mode !== 'pick') return;
+    if (!picking()) return;
     highlight(document.elementFromPoint(e.clientX, e.clientY));
   }, true);
 
   const swallow = (e) => {
-    if (mode !== 'pick') return;
+    if (!picking()) return;
     e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation();
@@ -111,10 +182,16 @@
   for (const t of ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'dblclick']) addEventListener(t, swallow, true);
 
   addEventListener('click', (e) => {
-    if (mode === 'pick') {
+    if (picking()) {
       swallow(e);
       const el = document.elementFromPoint(e.clientX, e.clientY);
       if (!el) return;
+      if (mode === 'inspect') {
+        picked = el;
+        outlinePicked();
+        send({ type: 'inspect', path: here(), ...describe(el), source: sourceInfo(el) });
+        return;
+      }
       send({ type: 'pick', path: here(), point: { x: e.clientX, y: e.clientY }, scrollY: scrollY, ...describe(el) });
       return;
     }
@@ -155,7 +232,7 @@
       send({ type: 'key', key: e.key, mod: true, shiftKey: e.shiftKey });
       return;
     }
-    const shortcut = /^[vhcrifp]$/i.test(e.key) || (e.shiftKey && /^(Digit1|Digit2)$/.test(e.code));
+    const shortcut = /^[vhcrifpe]$/i.test(e.key) || (e.shiftKey && /^(Digit1|Digit2)$/.test(e.code));
     if (e.key === 'Escape' || (!typing && !e.metaKey && !e.ctrlKey && shortcut)) {
       if (e.key !== 'Escape') e.preventDefault();
       send({ type: 'key', key: e.key, shiftKey: e.shiftKey });
@@ -255,8 +332,16 @@
     const m = e.data;
     if (m.type === 'mode') {
       mode = m.mode;
-      document.documentElement.style.cursor = mode === 'pick' ? 'crosshair' : '';
-      if (mode !== 'pick') highlight(null);
+      document.documentElement.style.cursor = picking() ? 'crosshair' : '';
+      if (!picking()) highlight(null);
+      if (mode !== 'inspect') picked = null;
+      if (pickedBox) outlinePicked();
+    } else if (m.type === 'inspect-again') {
+      // After a source edit hot-reloads, find the element again and send fresh info.
+      const el = m.selector && document.querySelector(m.selector);
+      picked = el || null;
+      outlinePicked();
+      if (el) send({ type: 'inspect', path: here(), again: true, ...describe(el), source: sourceInfo(el) });
     } else if (m.type === 'hello?') {
       lastPath = null;
       reportLocation();
@@ -265,7 +350,7 @@
     }
   });
 
-  addEventListener('mouseleave', () => mode === 'pick' && highlight(null));
+  addEventListener('mouseleave', () => picking() && highlight(null));
   send({ type: 'hello', path: here(), title: document.title });
   lastPath = here();
 })();

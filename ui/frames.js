@@ -42,6 +42,7 @@ export function updateStill(f, rec = els.get(f.id)) {
 export function frameMode(id) {
   if (state.rec?.frameId === id) return 'record';
   if (state.tool === 'comment') return 'pick';
+  if (state.tool === 'edit') return 'inspect';
   return 'idle';
 }
 
@@ -56,7 +57,7 @@ export const postMode = (id) => postTo(id, { type: 'mode', mode: frameMode(id) }
 export const postModes = () => { for (const [id, rec] of els) if (rec.iframe) postMode(id); };
 
 export function frameClasses(f, rec) {
-  const interactive = state.tool === 'interact' || state.tool === 'comment' || state.live === f.id || state.rec?.frameId === f.id;
+  const interactive = state.tool === 'interact' || state.tool === 'comment' || state.tool === 'edit' || state.live === f.id || state.rec?.frameId === f.id;
   const live = rec?.iframe && rec.ready && interactive;
   return ['frame', live && 'live', rec?.ready && 'ready', rec?.iframe && !rec.ready && 'loading', state.selection.has(f.id) && 'sel', state.hover === f.id && 'hover', state.rec?.frameId === f.id && 'recording'].filter(Boolean).join(' ');
 }

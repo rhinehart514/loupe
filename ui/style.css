@@ -402,3 +402,12 @@ code.install { font: 10.5px/15px var(--mono); color: var(--muted); background: v
   position: absolute; pointer-events: none !important; border: 1px solid var(--accent);
   background: var(--accent-soft); border-radius: 2px;
 }
+
+/* ---------- edit tool (ui/features/source.js) ---------- */
+.section.element > * { min-width: 0; }
+.section.element .drift a { flex: none; }
+.snippet { display: block; font: 11px/16px var(--mono); color: var(--muted); background: var(--panel-2); border-radius: 6px; padding: 6px 8px; white-space: pre; overflow-x: auto; }
+.mono-line { font: 11px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.styles summary { cursor: pointer; color: var(--muted); }
+.styles .keys { margin-top: 6px; }
+.styles .keys code { font: 11px var(--mono); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
