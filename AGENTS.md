@@ -77,6 +77,8 @@ scripts/check   # syntax-checks every JS file, then every test/*.test.mjs
 pnpm perf       # canvas main-thread cost with 80 frames
 ```
 
+There is no `pnpm typecheck` or `pnpm lint` here; the gate is `scripts/check`.
+
 | Rule | Enforced by |
 |---|---|
 | Every JS file parses | `scripts/check` |
@@ -84,6 +86,12 @@ pnpm perf       # canvas main-thread cost with 80 frames
 | Canvas stays fast | `pnpm perf`, run by hand. Nothing fails on a regression. |
 
 Rules nobody enforces are vibes.
+
+## Environment
+
+- `LOUPE_POOL`: how many warm headless pages `src/pool.mjs` keeps (default 6, LRU). Each frame state an agent screenshots, inspects or checks keeps a live page on the dev server, so repeats take a few hundred ms instead of a fresh load. Lower it to save memory.
+- `LOUPE_PROXY_HOST`: the host each target's proxy URL uses (default `127.0.0.1`). It must be a different site from the canvas at `localhost` so Chromium puts frames in their own processes and a heavy app can't block panning and zooming.
+- `bin/loupe.mjs --help` lists the rest (`LOUPE_PORT`, `LOUPE_CHROMIUM`, `LOUPE_CLAUDE`, `LOUPE_PROJECTS`).
 
 ## Releasing
 
